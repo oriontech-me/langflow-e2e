@@ -2,9 +2,9 @@
  "schema": "coverage-matrix-feed",
  "version": 1,
  "generated": "2026-09-21",
- "refreshed": "2026-11-27",
+ "refreshed": "2026-11-30",
  "refreshWindow": {
-  "testHealthSince": "2026-10-13",
+  "testHealthSince": "2026-10-16",
   "days": 45
  },
  "previousGeneration": "2026-08-06",
@@ -38,9 +38,9 @@
   "areas": 26,
   "newThisGeneration": 3,
   "cappedByProduct": 2,
-  "bullets": 867,
+  "bullets": 886,
   "bulletsAutomatedUnwatched": 139,
-  "residualRiskTotal": 96.4
+  "residualRiskTotal": 95.2
  },
  "areas": [
   {
@@ -343,7 +343,7 @@
     "empty": 0
    },
    "specs": {
-    "specs": 27,
+    "specs": 28,
     "stable": 27
    },
    "testHealth": {
@@ -376,67 +376,9 @@
    "rationale": "'Drag. Drop. Deploy.' — the entry mechanism, not polish; ReactFlow state"
   },
   {
-   "key": "security",
-   "label": "NEW security",
-   "rank": 7,
-   "residualRisk": 4.8,
-   "inherentRisk": 15,
-   "probability": 3,
-   "impact": 5,
-   "mitigation": 0.68,
-   "mitigationBulletDerived": 0.73,
-   "mitigationOverride": null,
-   "axes": {
-    "bugQuintile": 2,
-    "churnQuintile": 3,
-    "fragility": 3,
-    "weightedBugs": 6.6,
-    "weightedChurn": 0.59
-   },
-   "bullets": {
-    "total": 34,
-    "validated": 31,
-    "automatedUnwatched": 0,
-    "partial": 0,
-    "flaky": 0,
-    "empty": 3
-   },
-   "specs": {
-    "specs": 8,
-    "stable": 8
-   },
-   "testHealth": {
-    "chronicHardFailures": 0,
-    "chronicFlaky": 1,
-    "stableSpecs": 8,
-    "penalty": 0.046
-   },
-   "upstreamBugsByYear": {
-    "2024": 2,
-    "2025": 5,
-    "2026": 3
-   },
-   "previous": {
-    "rank": 1,
-    "residualRisk": 15,
-    "inherentRisk": 15,
-    "mitigation": 0
-   },
-   "delta": {
-    "residualRisk": -10.2,
-    "rank": -6,
-    "direction": "improved"
-   },
-   "isNew": false,
-   "cappedByProduct": false,
-   "instrumentCaveat": null,
-   "platformItems": [],
-   "rationale": "SSRF/secret exposure; not a checklist area at all"
-  },
-  {
    "key": "memory-base",
    "label": "20 Memory Base",
-   "rank": 8,
+   "rank": 7,
    "residualRisk": 4.8,
    "inherentRisk": 16,
    "probability": 4,
@@ -482,7 +424,7 @@
    },
    "delta": {
     "residualRisk": -3.2,
-    "rank": -5,
+    "rank": -4,
     "direction": "improved"
    },
    "isNew": false,
@@ -494,73 +436,14 @@
    "rationale": "Knowledge/RAG is an advertised use case; depends on an embedding provider, a vector store and async ingestion. New in 1.12"
   },
   {
-   "key": "a2a",
-   "label": "16 A2A",
-   "rank": 9,
-   "residualRisk": 4.6,
-   "inherentRisk": 12,
-   "probability": 3,
-   "impact": 4,
-   "mitigation": 0.62,
-   "mitigationBulletDerived": 0.66,
-   "mitigationOverride": null,
-   "axes": {
-    "bugQuintile": 2,
-    "churnQuintile": 2,
-    "fragility": 4,
-    "weightedBugs": 5,
-    "weightedChurn": 0.29
-   },
-   "bullets": {
-    "total": 21,
-    "validated": 17,
-    "automatedUnwatched": 0,
-    "partial": 1,
-    "flaky": 0,
-    "empty": 3
-   },
-   "specs": {
-    "specs": 15,
-    "stable": 15
-   },
-   "testHealth": {
-    "chronicHardFailures": 2,
-    "chronicFlaky": 0,
-    "stableSpecs": 15,
-    "penalty": 0.044
-   },
-   "upstreamBugsByYear": {
-    "2026": 4
-   },
-   "previous": {
-    "rank": 6,
-    "residualRisk": 6.3,
-    "inherentRisk": 8,
-    "mitigation": 0.21
-   },
-   "delta": {
-    "residualRisk": -1.7,
-    "rank": -3,
-    "direction": "improved"
-   },
-   "isNew": false,
-   "cappedByProduct": true,
-   "instrumentCaveat": null,
-   "platformItems": [
-    2837,
-    2838
-   ],
-   "rationale": "Agent-to-agent sits inside the advertised promise; new protocol over the network"
-  },
-  {
    "key": "playground",
    "label": "9 Playground / chat",
-   "rank": 10,
-   "residualRisk": 4.6,
+   "rank": 8,
+   "residualRisk": 4.4,
    "inherentRisk": 20,
    "probability": 5,
    "impact": 4,
-   "mitigation": 0.77,
+   "mitigation": 0.78,
    "mitigationBulletDerived": 0.8,
    "mitigationOverride": null,
    "axes": {
@@ -584,9 +467,9 @@
    },
    "testHealth": {
     "chronicHardFailures": 0,
-    "chronicFlaky": 2,
+    "chronicFlaky": 1,
     "stableSpecs": 24,
-    "penalty": 0.033
+    "penalty": 0.017
    },
    "upstreamBugsByYear": {
     "2023": 2,
@@ -601,8 +484,8 @@
     "mitigation": 0.77
    },
    "delta": {
-    "residualRisk": -0.1,
-    "rank": 2,
+    "residualRisk": -0.3,
+    "rank": 4,
     "direction": "improved"
    },
    "isNew": false,
@@ -612,9 +495,68 @@
    "rationale": "The user's main verification loop; SSE streaming"
   },
   {
+   "key": "a2a",
+   "label": "16 A2A",
+   "rank": 9,
+   "residualRisk": 4.3,
+   "inherentRisk": 12,
+   "probability": 3,
+   "impact": 4,
+   "mitigation": 0.64,
+   "mitigationBulletDerived": 0.68,
+   "mitigationOverride": null,
+   "axes": {
+    "bugQuintile": 2,
+    "churnQuintile": 2,
+    "fragility": 4,
+    "weightedBugs": 5,
+    "weightedChurn": 0.29
+   },
+   "bullets": {
+    "total": 24,
+    "validated": 20,
+    "automatedUnwatched": 0,
+    "partial": 1,
+    "flaky": 0,
+    "empty": 3
+   },
+   "specs": {
+    "specs": 15,
+    "stable": 15
+   },
+   "testHealth": {
+    "chronicHardFailures": 2,
+    "chronicFlaky": 0,
+    "stableSpecs": 15,
+    "penalty": 0.045
+   },
+   "upstreamBugsByYear": {
+    "2026": 4
+   },
+   "previous": {
+    "rank": 6,
+    "residualRisk": 6.3,
+    "inherentRisk": 8,
+    "mitigation": 0.21
+   },
+   "delta": {
+    "residualRisk": -2,
+    "rank": -3,
+    "direction": "improved"
+   },
+   "isNew": false,
+   "cappedByProduct": true,
+   "instrumentCaveat": null,
+   "platformItems": [
+    2837,
+    2838
+   ],
+   "rationale": "Agent-to-agent sits inside the advertised promise; new protocol over the network"
+  },
+  {
    "key": "component-config",
    "label": "2 Component config",
-   "rank": 11,
+   "rank": 10,
    "residualRisk": 4.2,
    "inherentRisk": 20,
    "probability": 5,
@@ -638,13 +580,13 @@
     "empty": 0
    },
    "specs": {
-    "specs": 38,
-    "stable": 38
+    "specs": 40,
+    "stable": 40
    },
    "testHealth": {
     "chronicHardFailures": 0,
     "chronicFlaky": 0,
-    "stableSpecs": 38,
+    "stableSpecs": 40,
     "penalty": 0
    },
    "upstreamBugsByYear": {
@@ -661,7 +603,7 @@
    },
    "delta": {
     "residualRisk": -0.4,
-    "rank": 2,
+    "rank": 3,
     "direction": "improved"
    },
    "isNew": false,
@@ -671,14 +613,72 @@
    "rationale": "Every flow is built out of configured components"
   },
   {
+   "key": "security",
+   "label": "NEW security",
+   "rank": 11,
+   "residualRisk": 4.1,
+   "inherentRisk": 15,
+   "probability": 3,
+   "impact": 5,
+   "mitigation": 0.73,
+   "mitigationBulletDerived": 0.73,
+   "mitigationOverride": null,
+   "axes": {
+    "bugQuintile": 2,
+    "churnQuintile": 3,
+    "fragility": 3,
+    "weightedBugs": 6.6,
+    "weightedChurn": 0.59
+   },
+   "bullets": {
+    "total": 34,
+    "validated": 31,
+    "automatedUnwatched": 0,
+    "partial": 0,
+    "flaky": 0,
+    "empty": 3
+   },
+   "specs": {
+    "specs": 8,
+    "stable": 8
+   },
+   "testHealth": {
+    "chronicHardFailures": 0,
+    "chronicFlaky": 0,
+    "stableSpecs": 8,
+    "penalty": 0
+   },
+   "upstreamBugsByYear": {
+    "2024": 2,
+    "2025": 5,
+    "2026": 3
+   },
+   "previous": {
+    "rank": 1,
+    "residualRisk": 15,
+    "inherentRisk": 15,
+    "mitigation": 0
+   },
+   "delta": {
+    "residualRisk": -10.9,
+    "rank": -10,
+    "direction": "improved"
+   },
+   "isNew": false,
+   "cappedByProduct": false,
+   "instrumentCaveat": null,
+   "platformItems": [],
+   "rationale": "SSRF/secret exposure; not a checklist area at all"
+  },
+  {
    "key": "flow-lifecycle",
    "label": "12 Flow lifecycle",
    "rank": 12,
-   "residualRisk": 4.2,
+   "residualRisk": 4,
    "inherentRisk": 20,
    "probability": 4,
    "impact": 5,
-   "mitigation": 0.79,
+   "mitigation": 0.8,
    "mitigationBulletDerived": 0.8,
    "mitigationOverride": null,
    "axes": {
@@ -697,14 +697,14 @@
     "empty": 0
    },
    "specs": {
-    "specs": 42,
-    "stable": 42
+    "specs": 43,
+    "stable": 43
    },
    "testHealth": {
     "chronicHardFailures": 0,
-    "chronicFlaky": 1,
-    "stableSpecs": 42,
-    "penalty": 0.01
+    "chronicFlaky": 0,
+    "stableSpecs": 43,
+    "penalty": 0
    },
    "upstreamBugsByYear": {
     "2023": 1,
@@ -719,7 +719,7 @@
     "mitigation": 0.76
    },
    "delta": {
-    "residualRisk": -0.6,
+    "residualRisk": -0.8,
     "rank": -1,
     "direction": "improved"
    },
@@ -837,11 +837,11 @@
    "key": "rest-api",
    "label": "1 REST API / endpoints",
    "rank": 15,
-   "residualRisk": 3.4,
+   "residualRisk": 3.6,
    "inherentRisk": 15,
    "probability": 3,
    "impact": 5,
-   "mitigation": 0.77,
+   "mitigation": 0.76,
    "mitigationBulletDerived": 0.77,
    "mitigationOverride": null,
    "axes": {
@@ -852,22 +852,22 @@
     "weightedChurn": 2.61
    },
    "bullets": {
-    "total": 124,
-    "validated": 117,
+    "total": 140,
+    "validated": 133,
     "automatedUnwatched": 1,
     "partial": 3,
     "flaky": 1,
     "empty": 2
    },
    "specs": {
-    "specs": 61,
-    "stable": 61
+    "specs": 63,
+    "stable": 63
    },
    "testHealth": {
     "chronicHardFailures": 0,
-    "chronicFlaky": 0,
-    "stableSpecs": 61,
-    "penalty": 0
+    "chronicFlaky": 1,
+    "stableSpecs": 63,
+    "penalty": 0.006
    },
    "upstreamBugsByYear": {
     "2024": 10,
@@ -881,7 +881,7 @@
     "mitigation": 0.78
    },
    "delta": {
-    "residualRisk": -1,
+    "residualRisk": -0.8,
     "rank": -1,
     "direction": "improved"
    },
@@ -918,13 +918,13 @@
     "empty": 0
    },
    "specs": {
-    "specs": 9,
-    "stable": 8
+    "specs": 10,
+    "stable": 9
    },
    "testHealth": {
     "chronicHardFailures": 0,
     "chronicFlaky": 0,
-    "stableSpecs": 8,
+    "stableSpecs": 9,
     "penalty": 0
    },
    "upstreamBugsByYear": {

@@ -338,53 +338,8 @@
    },
    "upstreamBugCount": 54,
    "specCounts": {
-    "specs": 27,
+    "specs": 28,
     "stable": 27
-   }
-  },
-  {
-   "area": "NEW security",
-   "residualRisk": 4.8,
-   "inherentRisk": 15,
-   "probability": 3,
-   "impact": 5,
-   "inputs": {
-    "bugQuintile": 2,
-    "churnQuintile": 3,
-    "fragility": 3,
-    "weightedBugs": 6.6,
-    "weightedChurn": 0.59
-   },
-   "mitigationBulletDerived": 0.73,
-   "mitigationOverride": null,
-   "testHealth": {
-    "chronicHardFailures": 0,
-    "chronicFlaky": 1,
-    "stableSpecs": 8,
-    "penalty": 0.046
-   },
-   "mitigation": 0.68,
-   "checklistBullets": 34,
-   "bulletStates": {
-    "x": 31,
-    " ": 3
-   },
-   "previous": {
-    "residualRisk": 15,
-    "inherentRisk": 15,
-    "mitigation": 0,
-    "checklistBullets": 11
-   },
-   "judgementRationale": "SSRF/secret exposure; not a checklist area at all",
-   "upstreamBugsByYear": {
-    "2024": 2,
-    "2025": 5,
-    "2026": 3
-   },
-   "upstreamBugCount": 10,
-   "specCounts": {
-    "specs": 8,
-    "stable": 8
    }
   },
   {
@@ -432,52 +387,8 @@
    }
   },
   {
-   "area": "16 A2A",
-   "residualRisk": 4.6,
-   "inherentRisk": 12,
-   "probability": 3,
-   "impact": 4,
-   "inputs": {
-    "bugQuintile": 2,
-    "churnQuintile": 2,
-    "fragility": 4,
-    "weightedBugs": 5,
-    "weightedChurn": 0.29
-   },
-   "mitigationBulletDerived": 0.66,
-   "mitigationOverride": null,
-   "testHealth": {
-    "chronicHardFailures": 2,
-    "chronicFlaky": 0,
-    "stableSpecs": 15,
-    "penalty": 0.044
-   },
-   "mitigation": 0.62,
-   "checklistBullets": 21,
-   "bulletStates": {
-    "x": 17,
-    "~": 1,
-    " ": 3
-   },
-   "previous": {
-    "residualRisk": 6.3,
-    "inherentRisk": 8,
-    "mitigation": 0.21,
-    "checklistBullets": 18
-   },
-   "judgementRationale": "Agent-to-agent sits inside the advertised promise; new protocol over the network",
-   "upstreamBugsByYear": {
-    "2026": 4
-   },
-   "upstreamBugCount": 4,
-   "specCounts": {
-    "specs": 15,
-    "stable": 15
-   }
-  },
-  {
    "area": "9 Playground / chat",
-   "residualRisk": 4.6,
+   "residualRisk": 4.4,
    "inherentRisk": 20,
    "probability": 5,
    "impact": 4,
@@ -492,11 +403,11 @@
    "mitigationOverride": null,
    "testHealth": {
     "chronicHardFailures": 0,
-    "chronicFlaky": 2,
+    "chronicFlaky": 1,
     "stableSpecs": 24,
-    "penalty": 0.033
+    "penalty": 0.017
    },
-   "mitigation": 0.77,
+   "mitigation": 0.78,
    "checklistBullets": 70,
    "bulletStates": {
     "x": 70
@@ -521,6 +432,50 @@
    }
   },
   {
+   "area": "16 A2A",
+   "residualRisk": 4.3,
+   "inherentRisk": 12,
+   "probability": 3,
+   "impact": 4,
+   "inputs": {
+    "bugQuintile": 2,
+    "churnQuintile": 2,
+    "fragility": 4,
+    "weightedBugs": 5,
+    "weightedChurn": 0.29
+   },
+   "mitigationBulletDerived": 0.68,
+   "mitigationOverride": null,
+   "testHealth": {
+    "chronicHardFailures": 2,
+    "chronicFlaky": 0,
+    "stableSpecs": 15,
+    "penalty": 0.045
+   },
+   "mitigation": 0.64,
+   "checklistBullets": 24,
+   "bulletStates": {
+    "x": 20,
+    "~": 1,
+    " ": 3
+   },
+   "previous": {
+    "residualRisk": 6.3,
+    "inherentRisk": 8,
+    "mitigation": 0.21,
+    "checklistBullets": 18
+   },
+   "judgementRationale": "Agent-to-agent sits inside the advertised promise; new protocol over the network",
+   "upstreamBugsByYear": {
+    "2026": 4
+   },
+   "upstreamBugCount": 4,
+   "specCounts": {
+    "specs": 15,
+    "stable": 15
+   }
+  },
+  {
    "area": "2 Component config",
    "residualRisk": 4.2,
    "inherentRisk": 20,
@@ -538,7 +493,7 @@
    "testHealth": {
     "chronicHardFailures": 0,
     "chronicFlaky": 0,
-    "stableSpecs": 38,
+    "stableSpecs": 40,
     "penalty": 0
    },
    "mitigation": 0.79,
@@ -562,13 +517,58 @@
    },
    "upstreamBugCount": 172,
    "specCounts": {
-    "specs": 38,
-    "stable": 38
+    "specs": 40,
+    "stable": 40
+   }
+  },
+  {
+   "area": "NEW security",
+   "residualRisk": 4.1,
+   "inherentRisk": 15,
+   "probability": 3,
+   "impact": 5,
+   "inputs": {
+    "bugQuintile": 2,
+    "churnQuintile": 3,
+    "fragility": 3,
+    "weightedBugs": 6.6,
+    "weightedChurn": 0.59
+   },
+   "mitigationBulletDerived": 0.73,
+   "mitigationOverride": null,
+   "testHealth": {
+    "chronicHardFailures": 0,
+    "chronicFlaky": 0,
+    "stableSpecs": 8,
+    "penalty": 0
+   },
+   "mitigation": 0.73,
+   "checklistBullets": 34,
+   "bulletStates": {
+    "x": 31,
+    " ": 3
+   },
+   "previous": {
+    "residualRisk": 15,
+    "inherentRisk": 15,
+    "mitigation": 0,
+    "checklistBullets": 11
+   },
+   "judgementRationale": "SSRF/secret exposure; not a checklist area at all",
+   "upstreamBugsByYear": {
+    "2024": 2,
+    "2025": 5,
+    "2026": 3
+   },
+   "upstreamBugCount": 10,
+   "specCounts": {
+    "specs": 8,
+    "stable": 8
    }
   },
   {
    "area": "12 Flow lifecycle",
-   "residualRisk": 4.2,
+   "residualRisk": 4,
    "inherentRisk": 20,
    "probability": 4,
    "impact": 5,
@@ -583,11 +583,11 @@
    "mitigationOverride": null,
    "testHealth": {
     "chronicHardFailures": 0,
-    "chronicFlaky": 1,
-    "stableSpecs": 42,
-    "penalty": 0.01
+    "chronicFlaky": 0,
+    "stableSpecs": 43,
+    "penalty": 0
    },
-   "mitigation": 0.79,
+   "mitigation": 0.8,
    "checklistBullets": 26,
    "bulletStates": {
     "x": 26
@@ -607,8 +607,8 @@
    },
    "upstreamBugCount": 74,
    "specCounts": {
-    "specs": 42,
-    "stable": 42
+    "specs": 43,
+    "stable": 43
    }
   },
   {
@@ -696,7 +696,7 @@
   },
   {
    "area": "1 REST API / endpoints",
-   "residualRisk": 3.4,
+   "residualRisk": 3.6,
    "inherentRisk": 15,
    "probability": 3,
    "impact": 5,
@@ -711,14 +711,14 @@
    "mitigationOverride": null,
    "testHealth": {
     "chronicHardFailures": 0,
-    "chronicFlaky": 0,
-    "stableSpecs": 61,
-    "penalty": 0
+    "chronicFlaky": 1,
+    "stableSpecs": 63,
+    "penalty": 0.006
    },
-   "mitigation": 0.77,
-   "checklistBullets": 124,
+   "mitigation": 0.76,
+   "checklistBullets": 140,
    "bulletStates": {
-    "x": 117,
+    "x": 133,
     "!": 1,
     "-": 1,
     "~": 3,
@@ -738,8 +738,8 @@
    },
    "upstreamBugCount": 18,
    "specCounts": {
-    "specs": 61,
-    "stable": 61
+    "specs": 63,
+    "stable": 63
    }
   },
   {
@@ -760,7 +760,7 @@
    "testHealth": {
     "chronicHardFailures": 0,
     "chronicFlaky": 0,
-    "stableSpecs": 8,
+    "stableSpecs": 9,
     "penalty": 0
    },
    "mitigation": 0.78,
@@ -784,8 +784,8 @@
    },
    "upstreamBugCount": 22,
    "specCounts": {
-    "specs": 9,
-    "stable": 8
+    "specs": 10,
+    "stable": 9
    }
   },
   {
@@ -1214,9 +1214,9 @@
    }
   }
  ],
- "refreshed": "2026-11-27",
+ "refreshed": "2026-11-30",
  "refreshWindow": {
-  "testHealthSince": "2026-10-13",
+  "testHealthSince": "2026-10-16",
   "days": 45
  }
 }
