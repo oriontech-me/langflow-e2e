@@ -62,8 +62,16 @@ async function fillViaViewTextDialog(
   if (!(await page.getByTestId("textarea").isVisible())) {
     // A cell that renders some OTHER inline input never opens the dialog, and the
     // wait below would time out on `textarea` — the exact signature of #2599, which
-    // sends the next triage back to the start. Name it instead.
-    if ((await cellLocator.locator("input:not([type=checkbox])").count()) > 0) {
+    // sends the next triage back to the start. Name it instead. The known inline
+    // input is excluded: it can mount between `fillTableCell`'s check and this one
+    // while ag-grid rebuilds the row, and the next `toPass` attempt handles it.
+    const unknownInput = cellLocator.locator(
+      `input:not([type=checkbox]):not([data-testid="${INLINE_CELL_INPUT}"])`,
+    );
+    if ((await cellLocator.getByTestId(INLINE_CELL_INPUT).count()) > 0) {
+      throw new Error("table cell re-rendered into the inline editor; retrying");
+    }
+    if ((await unknownInput.count()) > 0) {
       throw new Error(
         `table cell renders an inline input that is not \`${INLINE_CELL_INPUT}\` — ` +
           "the cell editor changed upstream (see #2599); update INLINE_CELL_INPUT",
