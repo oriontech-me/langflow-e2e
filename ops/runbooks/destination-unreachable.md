@@ -258,7 +258,7 @@ else
   git remote set-url origin "$dest" \
     && GIT_TERMINAL_PROMPT=0 git pull --ff-only \
     && systemctl try-restart e2e-on-demand-worker.service \
-    && rm -f /etc/systemd/system/e2e-daily.service.d/90-destination-unreachable.conf \
+    && ops/vm/temporary-mode-dropins.sh --remove \
     && systemctl daemon-reload \
     && rm -f /root/e2e-qa.origin.before \
     && echo "left temporary mode" \
@@ -271,6 +271,14 @@ fi
 If the pull fails after `set-url`, origin already points at the destination while the
 drop-in stays: the daily still runs, and its own pull says why. Fix the pull and paste
 the block again; every step is safe to repeat.
+
+The drop-in is found by what it says, not by its name: `ops/vm/temporary-mode-dropins.sh`
+removes every drop-in of the daily that sets `CREATE_ISSUE=0` or `AUTO_REMOVE=0` and
+nothing else. Outages before this runbook named theirs after their issue (on the QA VM,
+`90-issue-2422.conf`), and removing the runbook's name alone would have left the umbrella
+off while the block said it had left. A drop-in that sets more than that is named and left
+for you to edit, and the block stops there. Run the script without `--remove` to see what
+it would take.
 
 Both checks run as root in this shell, which is not quite the daily's environment. If
 the git check fails here while the daily's credential is wired somewhere this shell
