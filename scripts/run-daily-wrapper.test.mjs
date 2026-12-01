@@ -239,6 +239,20 @@ test("topology is read from the lane file, never assigned in the wrapper", () =>
   assert.doesNotMatch(code, /@[A-Za-z][\w-]*-[\w-]+/, "a handle-shaped literal is in the wrapper");
 });
 
+test("the route to the destination is exported from the lane, never assigned in the wrapper (#2422)", () => {
+  // run-e2e.sh's node processes (the preflight, the umbrella) read DESTINATION_PROXY and
+  // NODE_EXTRA_CA_CERTS from the environment, and only the wrapper reads the lane file.
+  // Its happy path needs the machine, so this pins the export by structure.
+  const code = readFileSync(WRAPPER, "utf8")
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("#"))
+    .join("\n");
+  assert.match(code, /^\s*export DESTINATION_PROXY NODE_EXTRA_CA_CERTS$/m, "the route is not exported to run-e2e.sh");
+  for (const key of ["DESTINATION_PROXY", "NODE_EXTRA_CA_CERTS"]) {
+    assert.doesNotMatch(code, new RegExp(`(^|[\\s;])(export\\s+)?${key}=["']?[^"'$\\s]`, "m"), `${key} is assigned a literal`);
+  }
+});
+
 test("it installs the target with the repository's installer, not a machine copy", () => {
   // The /root installer checked only the eight-file `langflow` meta-package and built
   // the frontend path from a hardcoded interpreter; scripts/prepare-target-dist.sh

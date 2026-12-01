@@ -25,6 +25,11 @@
 #       ISSUE_CC="<@handle ...>"     # the empty string opens an issue that pings nobody
 #       BACKUP_DEST=<ssh-alias>:<dir>   # where the ledger is copied, or local:<dir>
 #
+#   and, only when the destination answers through a proxy (#2422), two optional keys:
+#
+#       DESTINATION_PROXY=https://<proxy>:<port>   # node's route to the destination
+#       NODE_EXTRA_CA_CERTS=<CA bundle path>       # trusts the CA that signs the proxy
+#
 # ISSUE_CC is required to be SET, not non-empty: create-failure-issue.mjs tests for
 # `undefined`, so ISSUE_CC="" is a real choice (no /cc line), while an absent key would
 # fall back to CC_DEFAULT -- the github.com handles, which on the issue host either do
@@ -357,6 +362,10 @@ main() {
   # POST_QA_PLATFORM below). Same drop-in, same default.
   export CREATE_ISSUE="${CREATE_ISSUE:-1}"
   export ISSUE_HOST ISSUE_REPO ISSUE_CC
+  # The route to the destination when it sits behind a proxy (#2422): optional lane keys,
+  # see scripts/lib/destination-token.sh. Exporting an unset name puts nothing in the
+  # environment.
+  export DESTINATION_PROXY NODE_EXTRA_CA_CERTS
   # Said in every day's log while either is off: a drop-in left behind once the
   # destination is back would otherwise keep red days without an umbrella or a removal,
   # and only `systemctl cat` would show why.

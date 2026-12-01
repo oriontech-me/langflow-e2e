@@ -94,6 +94,7 @@ import {
 } from "./lib/unexpected-pass.mjs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { destinationFetch } from "./lib/destination-fetch.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -736,7 +737,7 @@ const LABELS = ["daily-failure", "needs-triage"];
  * caller decides whether a failure is fatal (ISSUE_STRICT), because the two lanes
  * want opposite answers.
  */
-export async function createIssue({ title, body, repo, host = "github.com", token = "", dryRun = false }) {
+export async function createIssue({ title, body, repo, host = "github.com", token = "", dryRun = false, proxy = "", fetchImpl }) {
   if (dryRun) return { ok: true, url: "", how: "dry-run", reason: "" };
 
   // Token first: it is the deterministic path and the only one available inside
@@ -744,7 +745,10 @@ export async function createIssue({ title, body, repo, host = "github.com", toke
   let apiReason = "";
   if (token) {
     try {
-      const res = await fetch(apiUrlFor(host, repo), {
+      // Through the lane's proxy when it names one (DESTINATION_PROXY, #2422). Built
+      // inside the try: a malformed proxy is this path's failure, not a throw.
+      const send = fetchImpl ?? destinationFetch({ proxy, host });
+      const res = await send(apiUrlFor(host, repo), {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -782,7 +786,8 @@ export async function createIssue({ title, body, repo, host = "github.com", toke
     "gh",
     ["issue", "create", "--repo", repo, "--title", title, "--body", body,
      ...LABELS.flatMap((l) => ["--label", l])],
-    { env: { ...process.env, GH_HOST: host }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    // gh follows HTTPS_PROXY, so the same proxy reaches it the standard way.
+    { env: { ...process.env, GH_HOST: host, ...(proxy ? { HTTPS_PROXY: proxy } : {}) }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   // When the API was tried first, its reason is the one that explains the failure —
   // "gh not runnable" alone would point triage at a missing CLI on a lane that never
@@ -960,6 +965,7 @@ async function main() {
     host,
     token: env.GITHUB_TOKEN || env.GH_TOKEN || "",
     dryRun: env.ISSUE_DRY_RUN === "1",
+    proxy: (env.DESTINATION_PROXY || "").trim(),
   });
 
   if (result.how === "dry-run") {

@@ -28,6 +28,7 @@
 # runs in between (the suite, Langflow, the flows it runs). A static token is left alone.
 destination_token_refresh() {
   local repo="${1:-${REPO_DIR:-.}}" token rc=0 have=0 name
+  destination_route_export
   for name in GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY_FILE; do
     [ -n "${!name:-}" ] && have=$((have + 1))
   done
@@ -52,6 +53,19 @@ destination_token_refresh() {
   GH_TOKEN="$token"
   DESTINATION_TOKEN_MINTED=1
   export GITHUB_TOKEN GH_TOKEN
+  return 0
+}
+
+# The route to the destination (#2422). When the destination is reachable only through
+# a proxy, the lane file names it (DESTINATION_PROXY=https://<host>:<port>) and the CA
+# that signs the proxy's certificate (NODE_EXTRA_CA_CERTS=<bundle>), assigned like the
+# rest of the topology, without `export`. node reads only the environment, so they are
+# exported here, which every consumer passes through right before it calls node:
+# destination_token_refresh calls this first, App or not. See
+# scripts/lib/destination-fetch.mjs. Unset names stay unset.
+destination_route_export() {
+  [ -z "${DESTINATION_PROXY:-}" ] || export DESTINATION_PROXY
+  [ -z "${NODE_EXTRA_CA_CERTS:-}" ] || export NODE_EXTRA_CA_CERTS
   return 0
 }
 

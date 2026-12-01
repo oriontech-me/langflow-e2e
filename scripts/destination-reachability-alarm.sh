@@ -121,15 +121,30 @@ probe() {
   fi
   # A refusal, a timeout and a name that does not resolve all land here as "no
   # connection" — from the daily's side they cost the same.
+  #
+  # Behind a proxy (DESTINATION_PROXY in the lane file, #2422) a direct connection is
+  # refused by design, so the question becomes "does the proxy open a tunnel to it?",
+  # asked with the node code and the trust (NODE_EXTRA_CA_CERTS) the daily's consumers
+  # use. A refused or unanswered tunnel is still "no connection": the cause stays
+  # `network`.
+  local why=""
+  destination_route_export
   for port in $PROBE_PORTS; do
-    if command -v timeout >/dev/null 2>&1; then
+    if [ -n "${DESTINATION_PROXY:-}" ]; then
+      why="$(DESTINATION_PROXY_TIMEOUT_MS="$((PROBE_TIMEOUT * 1000))" node scripts/lib/destination-fetch.mjs tunnel "$host" "$port" 2>&1)" \
+        || failed="$failed $port"
+    elif command -v timeout >/dev/null 2>&1; then
       timeout "$PROBE_TIMEOUT" bash -c "exec 3<>/dev/tcp/$host/$port" 2>/dev/null || failed="$failed $port"
     else
       bash -c "exec 3<>/dev/tcp/$host/$port" 2>/dev/null || failed="$failed $port"
     fi
   done
   if [ -n "$failed" ]; then
-    echo "no connection on port(s)${failed}"
+    if [ -n "${DESTINATION_PROXY:-}" ]; then
+      echo "no connection on port(s)${failed} through the proxy ($(printf '%s' "$why" | head -1))"
+    else
+      echo "no connection on port(s)${failed}"
+    fi
     return 1
   fi
   local out rc=0

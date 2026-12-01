@@ -27,7 +27,7 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync, realpathSync } from
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { apiUrlFor } from "./create-failure-issue.mjs";
-import { TIMEOUT_MS, deliverAlarm } from "./routine-report.mjs";
+import { TIMEOUT_MS, deliverAlarm, laneFetch } from "./routine-report.mjs";
 
 /**
  * The reconciler's $GITHUB_OUTPUT: `key=value` lines and `key<<DELIM` blocks. PURE.
@@ -266,7 +266,9 @@ async function main(argv) {
       return 2;
     }
     try {
-      const issues = await fetchOpenIssues({ host, repo, token: process.env.ORPHAN_ISSUES_TOKEN ?? "" });
+      // The source (github.com) is never the proxy's host, so it stays direct.
+      const fetchFn = laneFetch(process.env, host);
+      const issues = await fetchOpenIssues({ fetchFn, host, repo, token: process.env.ORPHAN_ISSUES_TOKEN ?? "" });
       writeFileSync(rest[0], `${JSON.stringify(issues)}\n`);
       console.log(`orphan-report: ${issues.length} open issue(s) and pull request(s) in ${repo}`);
       return 0;
@@ -286,7 +288,7 @@ async function main(argv) {
       console.log(kv("PUBLISH_ERROR", `the reconciler's output could not be read: ${e.message}`));
       return 1;
     }
-    const r = await publish({ outputs, report, stateDir, env: process.env });
+    const r = await publish({ outputs, report, stateDir, env: process.env, fetchFn: laneFetch() });
     for (const [k, v] of Object.entries(r.fields)) console.log(kv(k, v));
     return r.ok ? 0 : 1;
   }

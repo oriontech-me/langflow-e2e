@@ -32,6 +32,7 @@
 import { createSign, createPrivateKey } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { destinationFetch } from "./lib/destination-fetch.mjs";
 
 export class MintError extends Error {
   constructor(code, message) {
@@ -104,14 +105,24 @@ export function explainRefusal(status, body, serverDate, nowMs = Date.now()) {
 }
 
 /** Mint one installation token. Resolves to { token, expiresAt }, or throws a MintError. */
-export async function mint(env, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
+export async function mint(env, { fetchImpl, nowMs = Date.now() } = {}) {
   const { appId, installation, pem, base } = readInputs(env);
+  // Through the lane's proxy when it names one (DESTINATION_PROXY, #2422). A malformed
+  // proxy is configuration, like a bad id: exit 2, before anything is sent.
+  let doFetch = fetchImpl;
+  if (!doFetch) {
+    try {
+      doFetch = destinationFetch({ proxy: env.DESTINATION_PROXY, host: new URL(base).host });
+    } catch (err) {
+      throw new MintError(2, err.message);
+    }
+  }
   const jwt = appJwt(appId, pem, Math.floor(nowMs / 1000));
   const url = `${base}/app/installations/${installation}/access_tokens`;
   const timeoutMs = Number(env.GITHUB_APP_TIMEOUT_MS) > 0 ? Number(env.GITHUB_APP_TIMEOUT_MS) : 15000;
   let res;
   try {
-    res = await fetchImpl(url, {
+    res = await doFetch(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "langflow-e2e-vm" },
       signal: AbortSignal.timeout(timeoutMs),

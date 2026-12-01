@@ -43,6 +43,8 @@
  * caller treats refusal as fatal — a broken script would have aborted the daily with
  * a message blaming the token.
  */
+import { destinationFetch } from "./lib/destination-fetch.mjs";
+
 export const EXIT_USABLE = 0;
 export const EXIT_UNKNOWN = 2;
 export const EXIT_REFUSED = 3;
@@ -107,7 +109,13 @@ export function parseExpiry(header) {
   return Number.isFinite(ms) ? ms : null;
 }
 
-export async function main(env = process.env, fetchImpl = fetch) {
+// Through the lane's proxy when it names one (DESTINATION_PROXY, #2422): this is the
+// daily's preflight and the alarm's credential check, and both must ask the way the
+// umbrella will be opened.
+export async function main(
+  env = process.env,
+  fetchImpl = destinationFetch({ proxy: env.DESTINATION_PROXY, host: env.ISSUE_HOST || "github.com" }),
+) {
   const host = env.ISSUE_HOST || "github.com";
   const repo = env.ISSUE_REPO || "oriontech-me/langflow-e2e";
   // The SAME precedence as the consumer (`create-failure-issue.mjs` reads

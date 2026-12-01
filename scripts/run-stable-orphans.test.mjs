@@ -383,3 +383,16 @@ test("a locked leftover registration from a run killed mid-add is cleared, and t
   assert.equal(r.last.STATUS, "green");
   assert.equal(r.clone.worktrees, 1, "the leftover registration outlived the run");
 });
+
+test("the lane's proxy reaches the orphan report through its env -i, and the trust with it (#2422)", () => {
+  const r = orphans({
+    laneText: "ISSUE_HOST=dest.example.invalid\nISSUE_REPO=o/r\nISSUE_CC=\nDESTINATION_PROXY=https://proxy.example.invalid:3129\nNODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt\n",
+  });
+  assert.equal(r.publish.env.DESTINATION_PROXY, "https://proxy.example.invalid:3129");
+  assert.equal(r.publish.env.NODE_EXTRA_CA_CERTS, "/etc/ssl/certs/ca-certificates.crt");
+});
+
+test("with no proxy in the lane, the orphan report gets no DESTINATION_PROXY at all", () => {
+  const r = orphans({});
+  assert.equal(r.publish.env.DESTINATION_PROXY, undefined);
+});

@@ -6,7 +6,7 @@
 // outage is one message down and one message back, not one per hour.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { createServer, connect } from "node:net";
 import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -491,4 +491,87 @@ test("real probe: no ISSUE_HOST is unknown, not down", () => {
   assert.match(r.stdout, /\[reach\] unknown: no ISSUE_HOST/);
   assert.equal(r.posted, "");
   rmSync(dir, { recursive: true, force: true });
+});
+
+// Behind a proxy (DESTINATION_PROXY in the lane file, #2422): the destination refuses a
+// direct connection by design, so the real probe asks the proxy for a tunnel instead,
+// with the same node code the daily's consumers use (scripts/lib/destination-fetch.mjs).
+/**
+ * A plain CONNECT proxy on 127.0.0.1, in a child process: `look()` blocks this one in
+ * spawnSync, and a proxy served from here could not answer. `refuse` answers 403. Each
+ * authority asked for is appended to a file, read back by `connects()`.
+ */
+async function connectProxy(dir, { refuse = false } = {}) {
+  const log = join(dir, "proxy-connects.txt");
+  writeFileSync(log, "");
+  const src = `
+    const net = require("node:net");
+    const fs = require("node:fs");
+    const server = net.createServer((client) => {
+      client.on("error", () => {});
+      let buf = "";
+      const onData = (chunk) => {
+        buf += chunk.toString("latin1");
+        if (!buf.includes("\\r\\n\\r\\n")) return;
+        client.off("data", onData);
+        const authority = buf.slice(0, buf.indexOf("\\r\\n")).split(" ")[1];
+        fs.appendFileSync(${JSON.stringify(log)}, authority + "\\n");
+        if (${refuse}) { client.end("HTTP/1.1 403 Forbidden\\r\\n\\r\\n"); return; }
+        const up = net.connect(Number(authority.split(":").pop()), "127.0.0.1", () => {
+          client.write("HTTP/1.1 200 Connection established\\r\\n\\r\\n");
+          up.pipe(client); client.pipe(up);
+        });
+        up.on("error", () => client.destroy());
+      };
+      client.on("data", onData);
+    }).listen(0, "127.0.0.1", () => console.log(server.address().port));`;
+  const child = spawn(process.execPath, ["-e", src], { stdio: ["ignore", "pipe", "inherit"] });
+  const port = await new Promise((resolve, reject) => {
+    child.stdout.once("data", (d) => resolve(Number(String(d).trim())));
+    child.once("exit", (code) => reject(new Error(`the proxy exited (${code}) before listening`)));
+  });
+  return {
+    url: `http://127.0.0.1:${port}`,
+    connects: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
+    close: () => new Promise((r) => { child.once("exit", r); child.kill(); }),
+  };
+}
+
+test("real probe behind a proxy: a tunnel the proxy opens is up, and the port is asked of the proxy", async () => {
+  const { listening, open } = await ports();
+  const dir = makeTempDir("reach-probe-proxy-up");
+  const proxy = await connectProxy(dir);
+  try {
+    // The lane file assigns without `export`, as the VM's does: the alarm must hand
+    // the proxy to node itself.
+    const r = look(dir, null, {
+      lane: `${LOCAL}DESTINATION_PROXY=${proxy.url}\n`,
+      extraEnv: { PROBE_PORTS: String(open), PROBE_TIMEOUT: "5", CREDENTIAL_BIN: credStub(dir, 0) },
+    });
+    assert.match(r.stdout, /\[reach\] up: ports open, credential usable/, r.stdout + r.stderr);
+    assert.deepEqual(proxy.connects(), [`127.0.0.1:${open}`]);
+  } finally {
+    listening.close();
+    await proxy.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("real probe behind a proxy: a refused tunnel is down as no connection, and says the proxy refused it", async () => {
+  const { listening, open } = await ports();
+  const dir = makeTempDir("reach-probe-proxy-refused");
+  const proxy = await connectProxy(dir, { refuse: true });
+  try {
+    const r = look(dir, null, {
+      threshold: 1,
+      lane: `${LOCAL}DESTINATION_PROXY=${proxy.url}\n`,
+      extraEnv: { PROBE_PORTS: String(open), PROBE_TIMEOUT: "5", CREDENTIAL_BIN: credStub(dir, 0) },
+    });
+    // "no connection" keeps the cause `network`: a closed proxy asks the same people.
+    assert.match(r.stdout, new RegExp(`\\[reach\\] down: no connection on port\\(s\\) ${open} through the proxy \\(.*403 Forbidden`), r.stdout + r.stderr);
+  } finally {
+    listening.close();
+    await proxy.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
