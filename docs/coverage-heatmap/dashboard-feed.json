@@ -2,9 +2,9 @@
  "schema": "coverage-matrix-feed",
  "version": 1,
  "generated": "2026-09-21",
- "refreshed": "2026-11-30",
+ "refreshed": "2026-12-01",
  "refreshWindow": {
-  "testHealthSince": "2026-10-16",
+  "testHealthSince": "2026-10-17",
   "days": 45
  },
  "previousGeneration": "2026-08-06",
@@ -40,7 +40,7 @@
   "cappedByProduct": 2,
   "bullets": 886,
   "bulletsAutomatedUnwatched": 139,
-  "residualRiskTotal": 95.2
+  "residualRiskTotal": 94.8
  },
  "areas": [
   {
@@ -436,68 +436,9 @@
    "rationale": "Knowledge/RAG is an advertised use case; depends on an embedding provider, a vector store and async ingestion. New in 1.12"
   },
   {
-   "key": "playground",
-   "label": "9 Playground / chat",
-   "rank": 8,
-   "residualRisk": 4.4,
-   "inherentRisk": 20,
-   "probability": 5,
-   "impact": 4,
-   "mitigation": 0.78,
-   "mitigationBulletDerived": 0.8,
-   "mitigationOverride": null,
-   "axes": {
-    "bugQuintile": 5,
-    "churnQuintile": 5,
-    "fragility": 4,
-    "weightedBugs": 60.9,
-    "weightedChurn": 2.88
-   },
-   "bullets": {
-    "total": 70,
-    "validated": 70,
-    "automatedUnwatched": 0,
-    "partial": 0,
-    "flaky": 0,
-    "empty": 0
-   },
-   "specs": {
-    "specs": 24,
-    "stable": 24
-   },
-   "testHealth": {
-    "chronicHardFailures": 0,
-    "chronicFlaky": 1,
-    "stableSpecs": 24,
-    "penalty": 0.017
-   },
-   "upstreamBugsByYear": {
-    "2023": 2,
-    "2024": 40,
-    "2025": 49,
-    "2026": 13
-   },
-   "previous": {
-    "rank": 12,
-    "residualRisk": 4.7,
-    "inherentRisk": 20,
-    "mitigation": 0.77
-   },
-   "delta": {
-    "residualRisk": -0.3,
-    "rank": 4,
-    "direction": "improved"
-   },
-   "isNew": false,
-   "cappedByProduct": false,
-   "instrumentCaveat": null,
-   "platformItems": [],
-   "rationale": "The user's main verification loop; SSE streaming"
-  },
-  {
    "key": "a2a",
    "label": "16 A2A",
-   "rank": 9,
+   "rank": 8,
    "residualRisk": 4.3,
    "inherentRisk": 12,
    "probability": 3,
@@ -541,7 +482,7 @@
    },
    "delta": {
     "residualRisk": -2,
-    "rank": -3,
+    "rank": -2,
     "direction": "improved"
    },
    "isNew": false,
@@ -556,7 +497,7 @@
   {
    "key": "component-config",
    "label": "2 Component config",
-   "rank": 10,
+   "rank": 9,
    "residualRisk": 4.2,
    "inherentRisk": 20,
    "probability": 5,
@@ -603,7 +544,7 @@
    },
    "delta": {
     "residualRisk": -0.4,
-    "rank": 3,
+    "rank": 4,
     "direction": "improved"
    },
    "isNew": false,
@@ -615,7 +556,7 @@
   {
    "key": "security",
    "label": "NEW security",
-   "rank": 11,
+   "rank": 10,
    "residualRisk": 4.1,
    "inherentRisk": 15,
    "probability": 3,
@@ -661,7 +602,7 @@
    },
    "delta": {
     "residualRisk": -10.9,
-    "rank": -10,
+    "rank": -9,
     "direction": "improved"
    },
    "isNew": false,
@@ -669,6 +610,65 @@
    "instrumentCaveat": null,
    "platformItems": [],
    "rationale": "SSRF/secret exposure; not a checklist area at all"
+  },
+  {
+   "key": "playground",
+   "label": "9 Playground / chat",
+   "rank": 11,
+   "residualRisk": 4,
+   "inherentRisk": 20,
+   "probability": 5,
+   "impact": 4,
+   "mitigation": 0.8,
+   "mitigationBulletDerived": 0.8,
+   "mitigationOverride": null,
+   "axes": {
+    "bugQuintile": 5,
+    "churnQuintile": 5,
+    "fragility": 4,
+    "weightedBugs": 60.9,
+    "weightedChurn": 2.88
+   },
+   "bullets": {
+    "total": 70,
+    "validated": 70,
+    "automatedUnwatched": 0,
+    "partial": 0,
+    "flaky": 0,
+    "empty": 0
+   },
+   "specs": {
+    "specs": 24,
+    "stable": 24
+   },
+   "testHealth": {
+    "chronicHardFailures": 0,
+    "chronicFlaky": 0,
+    "stableSpecs": 24,
+    "penalty": 0
+   },
+   "upstreamBugsByYear": {
+    "2023": 2,
+    "2024": 40,
+    "2025": 49,
+    "2026": 13
+   },
+   "previous": {
+    "rank": 12,
+    "residualRisk": 4.7,
+    "inherentRisk": 20,
+    "mitigation": 0.77
+   },
+   "delta": {
+    "residualRisk": -0.7,
+    "rank": 1,
+    "direction": "improved"
+   },
+   "isNew": false,
+   "cappedByProduct": false,
+   "instrumentCaveat": null,
+   "platformItems": [],
+   "rationale": "The user's main verification loop; SSE streaming"
   },
   {
    "key": "flow-lifecycle",
