@@ -200,3 +200,18 @@ test("the shadow and on-demand units cannot reach the App's private key", () => 
     assert.match(readFileSync(join(REPO, "ops", "systemd", unit), "utf8"), /^InaccessiblePaths=-\/root\/\.e2e-app-key\.pem$/m, unit);
   }
 });
+
+// The route (#2422): a lane file assigns DESTINATION_PROXY and NODE_EXTRA_CA_CERTS without
+// `export`, and every consumer passes through destination_token_refresh right before node.
+const route = (assign) =>
+  sh(`. "$1"; ${assign} set +e; destination_token_refresh "$2"; bash -c 'printf "proxy=%s ca=%s set=%s" "\${DESTINATION_PROXY:-}" "\${NODE_EXTRA_CA_CERTS:-}" "$(env | grep -c "^DESTINATION_PROXY=")"'`, [LIB, REPO], {});
+
+test("a refresh exports the lane's route to node, with or without an App", async () => {
+  const r = await route("DESTINATION_PROXY=https://proxy.example.invalid:3129; NODE_EXTRA_CA_CERTS=/bundle.pem;");
+  assert.equal(r.stdout, "proxy=https://proxy.example.invalid:3129 ca=/bundle.pem set=1");
+});
+
+test("a lane with no route exports nothing: the names stay out of the environment", async () => {
+  const r = await route("");
+  assert.equal(r.stdout, "proxy= ca= set=0");
+});

@@ -112,6 +112,53 @@ open a ticket with whoever administers the VM's network. Say:
 
 Link the ticket in the triage issue.
 
+## The destination behind a proxy
+
+The ticket can come back with "the destination is now reachable only through a proxy".
+That is what happened in #2422 on 2026-12-01. The network's operators publish the proxy
+per site, with a quick test. A direct connection keeps being refused, and that is by
+design: no outage to wait out. The proxy's address goes in the lane file, never in this
+repository.
+
+Check from the VM first, with the operators' own test. `302` means the proxy works.
+A timeout, a reset or a certificate error means it does not work from this VM yet, and
+the operators' guide says which cause it is.
+
+```bash
+. /root/.e2e-lane
+curl --proxy https://<proxy>:<port> -sS -o /dev/null -w '%{http_code}\n' "https://${ISSUE_HOST}"
+```
+
+Then route the lane through it. On the VM, as root:
+
+```bash
+. /root/.e2e-lane
+# git (the pull, the mirror check, the credential helper): the destination's URLs only.
+# A machine-wide *_proxy would send the suite, Langflow and the providers there too.
+git config --global "http.https://${ISSUE_HOST}/.proxy" "https://<proxy>:<port>"
+# node (the App's mint, the credential preflight, the umbrella, the routines' issues,
+# the orphan report, the alarm's probe): scripts/lib/destination-fetch.mjs reads these.
+# The proxy's certificate is signed by a private CA. A distribution's node may already
+# trust the system's CAs; the official build ships its own list and refuses the proxy
+# (SELF_SIGNED_CERT_IN_CHAIN). Point it at the system bundle either way, the one curl's
+# 302 above has just shown trusts it (on RHEL: /etc/pki/tls/certs/ca-bundle.crt).
+cat >> /root/.e2e-lane <<'EOF'
+DESTINATION_PROXY=https://<proxy>:<port>
+NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+EOF
+# The alarm's probe, by hand: expect "the proxy opened a tunnel to …".
+( . /root/.e2e-lane; cd /root/e2e-qa && DESTINATION_PROXY="$DESTINATION_PROXY" \
+    NODE_EXTRA_CA_CERTS="$NODE_EXTRA_CA_CERTS" node scripts/lib/destination-fetch.mjs tunnel "$ISSUE_HOST" 443 )
+```
+
+From the next hourly look the alarm probes through the proxy. Its first `up` posts the
+recovery, or *"reaches the destination, but its credential is refused"* while the App's
+credential is still missing. Then leave temporary mode below: both of its checks go
+through the proxy too.
+
+When the umbrella falls back to `gh`, it hands `gh` the proxy as `HTTPS_PROXY`, and `gh`
+trusts the system's CAs by itself.
+
 ## Leaving temporary mode
 
 Two things must be true, and the alarm tells them apart:

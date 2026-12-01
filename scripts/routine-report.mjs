@@ -19,6 +19,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { apiUrlFor } from "./create-failure-issue.mjs";
+import { destinationFetch } from "./lib/destination-fetch.mjs";
 
 /** KEY=VALUE lines, parsed, never evaluated. Later keys win. */
 export function parseResult(text) {
@@ -221,8 +222,23 @@ export async function deliverAlarm(headline, body, env, { fetchFn = fetch } = {}
   }
 }
 
+/**
+ * The fetch for this process: the destination through the lane's proxy when it names one
+ * (DESTINATION_PROXY, #2422), every other host (Slack) direct. A malformed proxy is said
+ * and dropped, so the routine's Slack still speaks while its issue fails visibly.
+ */
+export function laneFetch(env = process.env, host = env.ISSUE_HOST, warn = (m) => console.error(m)) {
+  try {
+    return destinationFetch({ proxy: env.DESTINATION_PROXY, host });
+  } catch (err) {
+    warn(`routine-report: ERROR ${err.message}; going direct`);
+    return fetch;
+  }
+}
+
 async function main(argv) {
   const [cmd, ...rest] = argv;
+  const fetchFn = laneFetch();
   if (cmd === "verdict" && rest.length === 1) {
     const result = parseResult(readFileSync(rest[0], "utf8"));
     let detail = "";
@@ -233,13 +249,13 @@ async function main(argv) {
         detail = `(the routine's detail file ${result.DETAIL} could not be read)`;
       }
     }
-    const r = await deliverVerdict(result, process.env, { detail });
+    const r = await deliverVerdict(result, process.env, { detail, fetchFn });
     for (const d of r.did) console.log(`routine-report: ${d}`);
     for (const e of r.errors) console.error(`routine-report: ERROR ${e}`);
     return r.ok ? 0 : 1;
   }
   if (cmd === "alarm" && rest.length === 2) {
-    const r = await deliverAlarm(rest[0], rest[1], process.env);
+    const r = await deliverAlarm(rest[0], rest[1], process.env, { fetchFn });
     for (const e of r.errors) console.error(`routine-report: ERROR ${e}`);
     if (r.ok) console.log("routine-report: alarm posted");
     return r.ok ? 0 : 1;

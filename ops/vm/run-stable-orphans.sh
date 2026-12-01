@@ -238,8 +238,9 @@ orphans_publish() {
 # machine, the push token included (review of #2225).
 orphans_node() {
   local vars=() v
-  # Trust settings are not secrets, and a destination behind a private CA needs them.
-  for v in NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR; do
+  # Trust settings and the route are not secrets, and a destination behind a private CA
+  # or a proxy (DESTINATION_PROXY, #2422) needs them.
+  for v in NODE_EXTRA_CA_CERTS SSL_CERT_FILE SSL_CERT_DIR DESTINATION_PROXY; do
     [ -z "${!v:-}" ] || vars+=("$v=${!v}")
   done
   while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do vars+=("$1"); shift; done
