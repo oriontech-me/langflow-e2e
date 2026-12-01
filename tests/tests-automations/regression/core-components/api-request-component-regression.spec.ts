@@ -588,9 +588,11 @@ test("API Request component — inspector headers table accepts key + value cell
     await headersDialog.getByTestId("add-row-button").click();
     await expect(headersDataRows).toHaveCount(2, { timeout: 5000 });
 
-    // fillTableCell asserts each value landed in its own cell (the key as a button after the
-    // "View Text" Save, the value in the cell's inline input since #16706) — verifying both key
-    // AND value cells closes the gap where only the key was previously asserted.
+    // fillTableCell asserts each value landed in its own cell: the key as a button after the
+    // "View Text" Save, the value in the cell's inline input since #16706. That inline check
+    // proves the cell accepts input, not that the row data took it (the input echoes its own
+    // local state); the value's commit is proven by the body test and the persistence test,
+    // which Save and read the flow back (#2599).
     await fillTableCell(
       page,
       headersDataRows.last().locator('[col-id="key"]'),
@@ -720,7 +722,7 @@ test("API Request component — cURL mode parses command, auto-fills URL, execut
 test("API Request component — body table accepts key + value cell entries when method is POST",
   { tag: ["@stable", "@regression", "@components"] },
   async ({ page }) => {
-    await addApiRequestComponent(page);
+    const flowId = await addApiRequestComponent(page);
 
     // The body field is declared `advanced=True` AND the InspectionPanel has a
     // hardcoded filter that hides `body` when `method === "GET"` (see
@@ -769,8 +771,9 @@ test("API Request component — body table accepts key + value cell entries when
     const lastRow = dataRows.last();
 
     // Same `fillTableCell` pattern as the headers test — each cell is asserted
-    // to hold its value inside the table dialog, guaranteeing both key and value
-    // were written (not just one).
+    // to hold its value inside the table dialog. The inline value cell's check
+    // only proves the input took the text (#16706: it shows its own local state),
+    // so the commit is proven below, on the saved flow.
     await fillTableCell(
       page,
       lastRow.locator('[col-id="key"]'),
@@ -782,8 +785,35 @@ test("API Request component — body table accepts key + value cell entries when
       "e2e-body-value",
     );
 
-    await bodyDialog.getByTestId("btn-cancel-modal").click();
+    // Save, not Cancel: Cancel discards `tempValue`, and the saved row is the
+    // only observable that proves the value cell's edit reached the row data
+    // (the inline input echoes what was typed whether or not it did, #2599).
+    await bodyDialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(bodyDialog).not.toBeVisible({ timeout: 5000 });
+
+    await expect
+      .poll(
+        async () => {
+          const res = await retryOnDroppedConnection(() =>
+            page.request.get(`/api/v1/flows/${flowId}`),
+          );
+          if (!res.ok()) return null;
+          const flow = await res.json();
+          const apiNode = (flow?.data?.nodes ?? []).find(
+            (n: { data?: { type?: string } }) => n?.data?.type === "APIRequest",
+          );
+          const bodyValue = apiNode?.data?.node?.template?.body?.value;
+          return Array.isArray(bodyValue) &&
+            bodyValue.some(
+              (row: { key?: string; value?: string }) =>
+                row.key === "payload" && row.value === "e2e-body-value",
+            )
+            ? "persisted"
+            : null;
+        },
+        { timeout: 20000, intervals: [500, 1000] },
+      )
+      .toBe("persisted");
 
     // Canvas integrity after the table interaction
     await expect(page.getByTestId("title-API Request")).toBeVisible();

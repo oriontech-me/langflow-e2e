@@ -126,6 +126,8 @@ the panel's handling of that specific field type.
   — picks the cell editor: since langflow#16706 (`1.14.0.dev44`) the headers VALUE
   column is `load_from_db` and renders an inline `InputGlobalComponent`
   (`popover-anchor-string-reader-global`) instead of the View Text dialog.
+- `src/frontend/src/components/core/parameterRenderComponent/components/inputComponent/components/popover/index.tsx`
+  — renders that inline `<input>` and gives it its `data-testid`.
 - `src/frontend/src/components/core/parameterRenderComponent/components/TableNodeComponent/index.tsx`
   — upstream source the table row is written against: the trigger button and the
   `[value]` → `setTempValue` effect (#1488).

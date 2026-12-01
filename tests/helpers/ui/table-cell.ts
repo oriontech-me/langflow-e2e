@@ -4,9 +4,9 @@ import { expect, type Locator, type Page } from "@playwright/test";
  * The inline editor a TableInput cell renders when its column is bound to the
  * global-variable picker (`colDef.context.globalVariable` in upstream
  * `tableAutoCellRender`, which renders `InputGlobalComponent` with
- * `id="string-reader-global"`). The component has options (the variable list), so
- * its input is the popover variant and carries `data-testid="popover-anchor-<id>"`
- * — measured on `1.14.0.dev44`, not read off the id.
+ * `id="string-reader-global"`). `InputComponent` renders every non-form input
+ * through `CustomInputPopover` with `id="popover-anchor-<id>"`, which becomes the
+ * input's `data-testid` — measured on `1.14.0.dev44`, not read off the id.
  *
  * Upstream langflow-ai/langflow#16706 (`70889377a2`, on `release-1.14.0`
  * 2026-11-30, first shipped in nightly `1.14.0.dev44`) marked the VALUE column of
@@ -27,7 +27,10 @@ const INLINE_CELL_INPUT = "popover-anchor-string-reader-global";
  *   Save, and assert the value renders back as a button inside the same cell.
  *
  * Both assertions are cell-scoped, so a value that lands in another row or column
- * fails here instead of matching somewhere else in the dialog. The whole attempt
+ * fails here instead of matching somewhere else in the dialog. The inline check
+ * proves the input took the text, NOT that the grid's row data did: the input
+ * shows its own local state, and Cancel discards the row edits anyway. A spec that
+ * needs the value committed must Save and read the flow back. The whole attempt
  * retries under `toPass()` because ag-grid re-renders cells while the node's
  * `TableNodeComponent` effects settle.
  *
@@ -57,6 +60,15 @@ async function fillViaViewTextDialog(
   value: string,
 ): Promise<void> {
   if (!(await page.getByTestId("textarea").isVisible())) {
+    // A cell that renders some OTHER inline input never opens the dialog, and the
+    // wait below would time out on `textarea` — the exact signature of #2599, which
+    // sends the next triage back to the start. Name it instead.
+    if ((await cellLocator.locator("input:not([type=checkbox])").count()) > 0) {
+      throw new Error(
+        `table cell renders an inline input that is not \`${INLINE_CELL_INPUT}\` — ` +
+          "the cell editor changed upstream (see #2599); update INLINE_CELL_INPUT",
+      );
+    }
     let coords: { x: number; y: number } | null = null;
     try {
       coords = await cellLocator.evaluate(
@@ -109,11 +121,13 @@ export async function expectTableCellValue(
   timeout = 5000,
 ): Promise<void> {
   const inline = cellLocator.getByTestId(INLINE_CELL_INPUT);
+  const button = cellLocator.getByRole("button", { name: value, exact: true });
+  // Wait for the cell to render one of the two forms before choosing, so a cell
+  // still mounting (e.g. right after a reload) is not read as the button form.
+  await expect(inline.or(button)).toBeVisible({ timeout });
   if ((await inline.count()) > 0) {
     await expect(inline).toHaveValue(value, { timeout });
     return;
   }
-  await expect(
-    cellLocator.getByRole("button", { name: value, exact: true }),
-  ).toBeVisible({ timeout });
+  await expect(button).toBeVisible({ timeout });
 }
