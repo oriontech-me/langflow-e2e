@@ -623,7 +623,7 @@ test("API Request component — query parameters embedded in URL are sent and ec
 // =============================================================================
 
 test("API Request component — inspector headers table accepts key + value cell entries",
-  { tag: ["@stable", "@regression", "@components"] },
+  { tag: ["@regression", "@components"] },
   async ({ page }) => {
     await addApiRequestComponent(page);
 
