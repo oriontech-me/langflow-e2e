@@ -6,6 +6,7 @@ import { deleteFlow } from "../../../helpers/flows/delete-flow";
 import { addComponentFromSidebar } from "../../../helpers/flows/add-component-from-sidebar";
 import { addLegacyComponents } from "../../../helpers/flows/add-legacy-components";
 import { tableFieldTrigger } from "../../../helpers/ui/table-field-trigger";
+import { fillTableCell } from "../../../helpers/ui/table-cell";
 import { watchNodeRefresh } from "../../../helpers/ui/watch-node-refresh";
 
 // §2.1 Parameters Panel — field-type edit matrix. For each input type, a
@@ -76,56 +77,6 @@ function dialogByHeading(page: Page, title: string): Locator {
   return page
     .locator('[role="dialog"]')
     .filter({ has: page.getByRole("heading", { name: title, exact: true }) });
-}
-
-// Fill an ag-grid table cell via the "View Text" editor, then assert the value
-// renders back in that same cell. Coordinate-clicking the cell is required —
-// the grid cell is not a plain input. Mirrors api-request-component-regression.
-async function fillTableTextCell(
-  page: Page,
-  cellLocator: Locator,
-  value: string,
-): Promise<void> {
-  await expect(async () => {
-    if (!(await page.getByTestId("textarea").isVisible())) {
-      let coords: { x: number; y: number } | null = null;
-      try {
-        coords = await cellLocator.evaluate((el: Element) => {
-          const rect = el.getBoundingClientRect();
-          return rect.width
-            ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-            : null;
-        });
-      } catch {
-        coords = null;
-      }
-      if (!coords) throw new Error("Cell not found or not rendered");
-      await page.mouse.click(coords.x, coords.y);
-      await expect(page.getByTestId("textarea")).toBeAttached({ timeout: 2000 });
-    }
-    await page.getByTestId("textarea").fill(value, { timeout: 2000 });
-    const saveCoords = await page.evaluate(() => {
-      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
-      const vt = dialogs.find((d) =>
-        d.querySelector('[data-testid="textarea"]'),
-      );
-      if (!vt) return null;
-      const btn = Array.from(vt.querySelectorAll("button")).find((b) =>
-        b.textContent?.includes("Save"),
-      );
-      if (!btn) return null;
-      const rect = (btn as HTMLElement).getBoundingClientRect();
-      return rect.width
-        ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-        : null;
-    });
-    if (!saveCoords) throw new Error("Save button not found in View Text dialog");
-    await page.mouse.click(saveCoords.x, saveCoords.y);
-    await expect(page.getByTestId("textarea")).toHaveCount(0, { timeout: 3000 });
-    await expect(
-      cellLocator.getByRole("button", { name: value, exact: true }),
-    ).toBeVisible({ timeout: 5000 });
-  }).toPass({ timeout: 40000 });
 }
 
 // Advanced fields render on the node by default on some nightly builds and are
@@ -416,7 +367,7 @@ test.describe("Parameters Panel — field-type edit matrix", () => {
 
   test(
     "table field edit persists",
-    { tag: ["@components", "@regression"] },
+    { tag: ["@stable", "@components", "@regression"] },
     async ({ page, request }) => {
       const bearer = await getAuthToken(request);
       const flowId = await openFlowWithComponent(
@@ -471,7 +422,7 @@ test.describe("Parameters Panel — field-type edit matrix", () => {
       }).toPass({ timeout: 15000 });
 
       const newRow = dataRows.last();
-      await fillTableTextCell(
+      await fillTableCell(
         page,
         newRow.locator('[col-id="key"]'),
         "X-E2E-Header",
@@ -486,7 +437,7 @@ test.describe("Parameters Panel — field-type edit matrix", () => {
       // on 1.12.0.dev32 (#1488). Anchored, the same accident fails here instead.
       const editedRow = dataRows.filter({ hasText: "X-E2E-Header" });
       await expect(editedRow).toHaveCount(1, { timeout: 5000 });
-      await fillTableTextCell(
+      await fillTableCell(
         page,
         editedRow.locator('[col-id="value"]'),
         "e2e-header-value",

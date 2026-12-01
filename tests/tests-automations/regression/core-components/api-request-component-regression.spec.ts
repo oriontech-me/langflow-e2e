@@ -10,6 +10,7 @@ import { deleteFlow } from "../../../helpers/flows/delete-flow";
 import { PERMISSIONS_GATE_TIMEOUT_MS } from "../../../helpers/flows/permissions-gate";
 import { setupBlankFlow } from "../../../helpers/flows/setup-blank-flow";
 import { tableFieldTrigger } from "../../../helpers/ui/table-field-trigger";
+import { expectTableCellValue, fillTableCell } from "../../../helpers/ui/table-cell";
 import { watchNodeRefresh } from "../../../helpers/ui/watch-node-refresh";
 import { retryOnDroppedConnection } from "../../../helpers/api/retry-on-dropped-connection";
 
@@ -257,66 +258,6 @@ async function runAndOpenOutput(page: Page): Promise<string> {
   }
   // Unreachable: the final attempt always returns or throws above.
   return output;
-}
-
-// Helper: click an AG Grid cell, fill the resulting textarea editor, and save.
-// Uses toPass() for full retry on AG Grid re-render instability.
-// After save, verifies the value appears as a button INSIDE the same cell
-// (scoped to `cellLocator`, not the whole dialog) to guard against:
-//   - false-positive saves where the editor closed for another reason
-//   - the value landing in a different row/column but matching the dialog-wide
-//     button-by-name lookup
-async function fillViewTextCell(
-  page: Page,
-  cellLocator: Locator,
-  value: string,
-): Promise<void> {
-  await expect(async () => {
-    if (!(await page.getByTestId("textarea").isVisible())) {
-      let coords: { x: number; y: number } | null = null;
-      try {
-        coords = await cellLocator.evaluate(
-          (el: Element) => {
-            const rect = el.getBoundingClientRect();
-            return rect.width
-              ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-              : null;
-          },
-          null,
-          { timeout: 500 },
-        );
-      } catch {
-        coords = null;
-      }
-      if (!coords) throw new Error("Cell not found or not rendered");
-      await page.mouse.click(coords.x, coords.y);
-      await expect(page.getByTestId("textarea")).toBeAttached({ timeout: 2000 });
-    }
-    await page.getByTestId("textarea").fill(value, { timeout: 2000 });
-    const saveCoords = await page.evaluate(() => {
-      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
-      const vt = dialogs.find((d) =>
-        d.querySelector('[data-testid="textarea"]'),
-      );
-      if (!vt) return null;
-      const btn = Array.from(vt.querySelectorAll("button")).find((b) =>
-        b.textContent?.includes("Save"),
-      );
-      if (!btn) return null;
-      const rect = (btn as HTMLElement).getBoundingClientRect();
-      return rect.width
-        ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-        : null;
-    });
-    if (!saveCoords) throw new Error("Save button not found in View Text dialog");
-    await page.mouse.click(saveCoords.x, saveCoords.y);
-    await expect(page.getByTestId("textarea")).toHaveCount(0, { timeout: 3000 });
-    // Cell-scoped — the rendered button must live inside this specific cell,
-    // not somewhere else in the dialog.
-    await expect(
-      cellLocator.getByRole("button", { name: value, exact: true }),
-    ).toBeVisible({ timeout: 5000 });
-  }).toPass({ timeout: 40000 });
 }
 
 // Helper: locate a TableModal by its DialogTitle heading.
@@ -623,7 +564,7 @@ test("API Request component — query parameters embedded in URL are sent and ec
 // =============================================================================
 
 test("API Request component — inspector headers table accepts key + value cell entries",
-  { tag: ["@regression", "@components"] },
+  { tag: ["@stable", "@regression", "@components"] },
   async ({ page }) => {
     await addApiRequestComponent(page);
 
@@ -647,9 +588,12 @@ test("API Request component — inspector headers table accepts key + value cell
     await headersDialog.getByTestId("add-row-button").click();
     await expect(headersDataRows).toHaveCount(2, { timeout: 5000 });
 
-    // fillViewTextCell asserts the cell value renders as a button inside the table dialog after Save —
-    // verifying both key AND value cells closes the gap where only the key was previously asserted.
-    await fillViewTextCell(
+    // fillTableCell asserts each value landed in its own cell: the key as a button after the
+    // "View Text" Save, the value in the cell's inline input since #16706. That inline check
+    // proves the cell accepts input, not that the row data took it (the input echoes its own
+    // local state); the value's commit is proven by the body test and the persistence test,
+    // which Save and read the flow back (#2599).
+    await fillTableCell(
       page,
       headersDataRows.last().locator('[col-id="key"]'),
       "X-E2E-Header",
@@ -659,12 +603,12 @@ test("API Request component — inspector headers table accepts key + value cell
     // a live locator. `headers` ships with a DEFAULT row (`User-Agent`), so a
     // late component refresh landing between the two edits re-syncs `tempValue`
     // and makes `.last()` resolve to that default row: both edits then land on
-    // it, both cell-scoped assertions inside fillViewTextCell still pass, and
+    // it, both cell-scoped assertions inside fillTableCell still pass, and
     // the test reports green having asserted nothing about the added row. Same
     // silent-green path measured on the sibling tests in #1488.
     const editedRow = headersDataRows.filter({ hasText: "X-E2E-Header" });
     await expect(editedRow).toHaveCount(1, { timeout: 5000 });
-    await fillViewTextCell(
+    await fillTableCell(
       page,
       editedRow.locator('[col-id="value"]'),
       "test-header-value",
@@ -778,7 +722,7 @@ test("API Request component — cURL mode parses command, auto-fills URL, execut
 test("API Request component — body table accepts key + value cell entries when method is POST",
   { tag: ["@stable", "@regression", "@components"] },
   async ({ page }) => {
-    await addApiRequestComponent(page);
+    const flowId = await addApiRequestComponent(page);
 
     // The body field is declared `advanced=True` AND the InspectionPanel has a
     // hardcoded filter that hides `body` when `method === "GET"` (see
@@ -826,22 +770,50 @@ test("API Request component — body table accepts key + value cell entries when
     await expect(dataRows).toHaveCount(1, { timeout: 5000 });
     const lastRow = dataRows.last();
 
-    // Same `fillViewTextCell` pattern as the headers test — each cell is asserted
-    // to render as a button inside the table dialog after Save, guaranteeing both
-    // key and value were persisted (not just one).
-    await fillViewTextCell(
+    // Same `fillTableCell` pattern as the headers test — each cell is asserted
+    // to hold its value inside the table dialog. The inline value cell's check
+    // only proves the input took the text (#16706: it shows its own local state),
+    // so the commit is proven below, on the saved flow.
+    await fillTableCell(
       page,
       lastRow.locator('[col-id="key"]'),
       "payload",
     );
-    await fillViewTextCell(
+    await fillTableCell(
       page,
       lastRow.locator('[col-id="value"]'),
       "e2e-body-value",
     );
 
-    await bodyDialog.getByTestId("btn-cancel-modal").click();
+    // Save, not Cancel: Cancel discards `tempValue`, and the saved row is the
+    // only observable that proves the value cell's edit reached the row data
+    // (the inline input echoes what was typed whether or not it did, #2599).
+    await bodyDialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(bodyDialog).not.toBeVisible({ timeout: 5000 });
+
+    await expect
+      .poll(
+        async () => {
+          const res = await retryOnDroppedConnection(() =>
+            page.request.get(`/api/v1/flows/${flowId}`),
+          );
+          if (!res.ok()) return null;
+          const flow = await res.json();
+          const apiNode = (flow?.data?.nodes ?? []).find(
+            (n: { data?: { type?: string } }) => n?.data?.type === "APIRequest",
+          );
+          const bodyValue = apiNode?.data?.node?.template?.body?.value;
+          return Array.isArray(bodyValue) &&
+            bodyValue.some(
+              (row: { key?: string; value?: string }) =>
+                row.key === "payload" && row.value === "e2e-body-value",
+            )
+            ? "persisted"
+            : null;
+        },
+        { timeout: 20000, intervals: [500, 1000] },
+      )
+      .toBe("persisted");
 
     // Canvas integrity after the table interaction
     await expect(page.getByTestId("title-API Request")).toBeVisible();
@@ -917,7 +889,7 @@ test("API Request component — flow state persists in database after autosave (
       await expect(headersDataRows).toHaveCount(2, { timeout: 5000 });
 
       const lastRow = headersDataRows.last();
-      await fillViewTextCell(
+      await fillTableCell(
         page,
         lastRow.locator('[col-id="key"]'),
         headerKey,
@@ -931,7 +903,7 @@ test("API Request component — flow state persists in database after autosave (
       // silent-green path was measured on the sibling table test in #1488.
       const editedRow = headersDataRows.filter({ hasText: headerKey });
       await expect(editedRow).toHaveCount(1, { timeout: 5000 });
-      await fillViewTextCell(
+      await fillTableCell(
         page,
         editedRow.locator('[col-id="value"]'),
         headerValue,
@@ -1028,8 +1000,10 @@ test("API Request component — flow state persists in database after autosave (
         await page.locator(".react-flow__node").first().click();
 
         // Reopen the headers table — same locator pattern as test 11. Asserting
-        // the saved key + value render as buttons inside the dialog confirms
-        // the row survived the reload via the UI, not just the API.
+        // the saved key renders inside the dialog and the saved value sits in
+        // THAT row's value cell confirms the row survived the reload via the
+        // UI, not just the API. The value cell is an inline input since #16706
+        // (#2599), so it is read through `expectTableCellValue`, not as a button.
         const headersDiv = page.getByTestId("div-table_headers");
         await expect(headersDiv).toBeVisible({ timeout: 10000 });
         await tableFieldTrigger(headersDiv).click();
@@ -1038,9 +1012,14 @@ test("API Request component — flow state persists in database after autosave (
         await expect(
           headersDialog.getByRole("button", { name: headerKey, exact: true }),
         ).toBeVisible({ timeout: 5000 });
-        await expect(
-          headersDialog.getByRole("button", { name: headerValue, exact: true }),
-        ).toBeVisible({ timeout: 5000 });
+        const savedRow = headersDialog
+          .locator('[role="treegrid"] [role="row"][row-id]')
+          .filter({ hasText: headerKey });
+        await expect(savedRow).toHaveCount(1, { timeout: 5000 });
+        await expectTableCellValue(
+          savedRow.locator('[col-id="value"]'),
+          headerValue,
+        );
         await headersDialog.getByTestId("btn-cancel-modal").click();
       },
     );

@@ -2,7 +2,7 @@
 
 **Test file:** `tests/tests-automations/regression/core-components/parameters-panel-field-types.spec.ts`
 
-**Last validated:** Langflow 1.12.x (nightly `1.12.0.dev32`, #1488)
+**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev44`, #2599 — the table test after langflow#16706; earlier: `1.12.0.dev32`, #1488)
 
 ---
 
@@ -69,7 +69,7 @@ matches what a reload would load.
 | 6 | Edit toggle field | `BoolInput` | Save File | `append_mode` | click `toggle_bool_append_mode` | phase 1 ✓ |
 | 7 | Edit slider | `SliderInput` | Language Model | `temperature` | click `slider_thumb` + `ArrowRight` | **phase 2 (this PR)** |
 | 8 | Edit code field | `CodeInput` | Python Function *(legacy)* | `function_code` | open `codearea_code_function_code` → set ACE value → `checkAndSaveBtn` | **phase 3 (this PR)** |
-| 9 | Edit table input | `TableInput` | API Request | `headers` *(advanced)* | show-or-reveal `div-table_headers` → settle (method→POST refresh, then `watchNodeRefresh` → `untilQuiet`) → `tableFieldTrigger` → `add-row-button` (retried until the row lands) → fill key cell → **re-anchor the row by that key** → fill value cell | **phase 3**; flake-hardened #868, #1488 |
+| 9 | Edit table input | `TableInput` | API Request | `headers` *(advanced)* | show-or-reveal `div-table_headers` → settle (method→POST refresh, then `watchNodeRefresh` → `untilQuiet`) → `tableFieldTrigger` → `add-row-button` (retried until the row lands) → fill key cell (View Text dialog) → **re-anchor the row by that key** → fill value cell (inline global-variable input since langflow#16706), both via `fillTableCell` | **phase 3**; flake-hardened #868, #1488 |
 | 10 | Edit key-pair list | `NestedDictInput` | Alter Metadata *(legacy)* | `metadata` | `dict_nesteddict_metadata` → Edit Dictionary (text mode) → fill JSON → Save | **phase 3 (this PR)** |
 | 11 | Edit input list | `SortableListInput` | Read File | `storage_location` *(advanced)* | show-or-reveal the field → remove the `Local` chip (build-robust) → `button_open_list_selection_…` → `list_item_aws` | **phase 4 (#806)** |
 | 12 | Edit float field | `FloatInput` | Semantic Text Splitter | `breakpoint_threshold_amount` | fill `float_float_breakpoint_threshold_amount` | **phase 2 (this PR)** |
@@ -120,6 +120,14 @@ the panel's handling of that specific field type.
   `add-component-from-sidebar.ts`.
 - `tests/helpers/ui/table-field-trigger.ts`, `tests/helpers/ui/watch-node-refresh.ts`
   — the table row's trigger locator and the component-refresh settle (#1488).
+- `tests/helpers/ui/table-cell.ts` — `fillTableCell`, which edits a cell through
+  whichever editor it renders (#2599).
+- `src/frontend/src/components/core/parameterRenderComponent/components/tableComponent/components/tableAutoCellRender/index.tsx`
+  — picks the cell editor: since langflow#16706 (`1.14.0.dev44`) the headers VALUE
+  column is `load_from_db` and renders an inline `InputGlobalComponent`
+  (`popover-anchor-string-reader-global`) instead of the View Text dialog.
+- `src/frontend/src/components/core/parameterRenderComponent/components/inputComponent/components/popover/index.tsx`
+  — renders that inline `<input>` and gives it its `data-testid`.
 - `src/frontend/src/components/core/parameterRenderComponent/components/TableNodeComponent/index.tsx`
   — upstream source the table row is written against: the trigger button and the
   `[value]` → `setTempValue` effect (#1488).
