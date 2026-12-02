@@ -2,9 +2,9 @@
 
 **File:** `tests/tests-automations/regression/core-components/batch-run-component.spec.ts`
 
-**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev39`, #2572)
+**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev44`, #2603; first written on `1.14.0.dev39`, #2572)
 
-Owning issue: #2572.
+Owning issues: #2572 (the spec), #2603 (the declared Gemini defect, upstream LE-3562).
 
 ---
 
@@ -20,6 +20,13 @@ The spec builds **Create List → Batch Run** over the API (Create List's *Table
 
 - **Test 1** runs on a **real provider**, the lane's any-completion target: N rows in, N non-empty answers out, in
   order, each with its metadata. The wording of an answer is never asserted.
+  **The Google variant is declared failing (#2603, LE-3562).** With `langchain-google-genai` 4.x, Gemini returns
+  `AIMessage.content` as a list of content blocks (`[{"type": "text", "text": "red", "extras": {"signature": …}}]`)
+  whenever the text part carries a thought signature, or always on Gemini 3+. Batch Run stores that content verbatim
+  in `model_response` (`batch_run.py`), although Langflow already flattens it for other model components
+  (`_normalize_message_content()` in `lfx/base/models/model.py`). Upstream's own unit test requires a string. Measured
+  on the VM daily of 2026-12-02 (`1.14.0.dev44`, `gemini-2.5-flash`, 4/4 rows, 3/3 attempts) and reproduced through
+  the UI with `gemini-flash-latest`. The other providers return strings and stay strictly asserted.
 - **Tests 2–4** point the model at a **local OpenAI-compatible mock** (`tests/helpers/mocks/rate-limit-openai-mock.ts`)
   that Langflow calls. It echoes each row (`ECHO:<row>`), so outputs are exact. It records every request with its
   arrival time, so batches and retries are observed, not inferred. It answers `429` on demand, which no real provider
@@ -82,9 +89,12 @@ model), as the superuser (the sweep configured the provider there):
 1. Read the model options (`custom_component/update`) and take the target's (`provider` from the provider config's
    name, `name` the model). Missing means the provider is not configured, and fails saying so.
 2. Run 4 rows (`"Reply with one word: red"` …) with `batch_size: 2` and `enable_metadata: true`.
-3. The build succeeds with 4 rows; `text` is the input in order, `batch_index` is 0–3, each `model_response` is a
-   non-empty string, and `metadata` matches `processing_status: "success"`, `input_format: "column"`,
-   `input_length` (the row's length), `response_length` (the answer's length), `has_system_message: false`.
+3. The build succeeds with 4 rows, `text` is the input in order and `batch_index` is 0–3 — on every provider.
+4. Each `model_response` is a non-empty string, and `metadata` matches `processing_status: "success"`,
+   `input_format: "column"`, `input_length` (the row's length), `response_length` (the answer's length), `has_system_message: false`. On the
+   Google variant this step is declared failing: `test.fail(provider === "google", "#2603 …")` is called **after**
+   steps 1–3 and the order checks, so a broken picker, a failed build, a lost row or a reordering still fail the
+   Google variant like any other. Only the per-row string and metadata checks are under the declaration.
 
 **Setup of tests 2–4 (`beforeAll`, serial block).** Start the mock; create a throwaway user; store its
 `OPENAI_COMPATIBLE_BASE_URL` (the mock) and `OPENAI_COMPATIBLE_API_KEY` (a dummy), base URL first; read its model
@@ -119,7 +129,11 @@ and stops the mock.
 ## Validation criterion *(required)*
 
 - **Real provider:** the row count, the input order, `batch_index`, a non-empty answer per row and its metadata. A
-  Batch Run that dropped, duplicated or reordered rows fails here.
+  Batch Run that dropped, duplicated or reordered rows fails here, on every provider.
+- **Google (declared, #2603):** the variant is expected to fail on the per-row string check. When it passes, Playwright
+  reports an unexpected pass, which the triage lists as a possible fix day (`declared_fix_candidates`), never as a
+  failure. The declaration is removed only when both hold: the variant passed on at least two dailies, **and** the
+  upstream fix (LE-3562) is located in the image under test by its version.
 - **Batches:** the exact grouping of the mock's requests and the gap between groups. A Batch Run that ignored
   `batch_size` (one batch of 5) or the delay fails here.
 - **Retry:** the exact sequence of statuses per row and the one-at-a-time retries. A Batch Run that stopped
@@ -134,6 +148,8 @@ and stops the mock.
   the one-at-a-time retries ~310 ms apart against 250. Requests of one batch arrive within a few ms; the 1 000 ms
   grouping window tolerates a backend stall between two sends, and a Batch Run that ignored the delay would still
   merge the batches (~300 ms apart).
+- **A single Google pass is not a fix.** On Gemini 2.x the list shape depends on Google returning a thought signature
+  on the text part, which can vary between calls; the two-dailies rule above is what absorbs that.
 - Create List is `legacy = True` upstream: hidden from the sidebar, still in the catalog the spec builds from. If a
   release drops it from the catalog, `buildCatalogFlow` fails naming it (the Text I/O precedent).
 - The 3-attempt figure belongs to the OpenAI SDK's default (`max_retries=2`), which Batch Run does not expose. If a
@@ -170,6 +186,7 @@ and stops the mock.
 ## External dependencies *(required)*
 
 - `src/lfx/src/lfx/components/llm_operations/batch_run.py` — the component: batches, delay, retry, halving, metadata, the output rows
+- `src/lfx/src/lfx/base/models/model.py` — `_normalize_message_content()`, the content-block flattening Batch Run does not call (#2603)
 - `src/lfx/src/lfx/components/processing/create_list.py` — the table source (its *Table* output; `legacy`)
 - `src/bundles/openai-compatible/src/lfx_openai_compatible/discovery.py` — the provider's `/models` discovery, which the mock answers
 - `src/lfx/src/lfx/base/models/unified_models/build_config.py` — `handle_model_input_update`, which fills the model options
