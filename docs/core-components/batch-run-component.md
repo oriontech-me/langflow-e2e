@@ -73,7 +73,10 @@ All four tests: `@stable` `@components` `@model-provider`.
 file or to anything it imports — forces the *Collect models* sweep; it is never excluded. Tests 2–4 need no key but
 run only when that sweep succeeds.
 
-Test 1 is parametrized over `resolveTestTargets({ tier: "any-completion" })`. It skips with the provider-health
+Test 1 is parametrized over `resolveTestTargets({ tier: "any-completion" })`. Its single `test()` call, and so its
+single `@stable` element, is shared by every provider variant, and the Google variant is declared failing (#2603):
+the day it passes unexpectedly is a fix day, which the `@stable` auto-removal must not treat as a failure of the
+whole loop (#2604). It skips with the provider-health
 reason on a dry or unchecked provider, when no provider resolved (a `MODEL_TEST_ID` not in `models.json`), and when
 the provider's key is missing from the environment — the same gates as the agent specs. A resolved, keyed provider
 whose model is **not** in the picker fails instead of skipping: the sweep configures and enables it, so its absence
@@ -90,11 +93,13 @@ model), as the superuser (the sweep configured the provider there):
    name, `name` the model). Missing means the provider is not configured, and fails saying so.
 2. Run 4 rows (`"Reply with one word: red"` …) with `batch_size: 2` and `enable_metadata: true`.
 3. The build succeeds with 4 rows, `text` is the input in order and `batch_index` is 0–3 — on every provider.
-4. Each `model_response` is a non-empty string, and `metadata` matches `processing_status: "success"`,
-   `input_format: "column"`, `input_length` (the row's length), `response_length` (the answer's length), `has_system_message: false`. On the
-   Google variant this step is declared failing: `test.fail(provider === "google", "#2603 …")` is called **after**
-   steps 1–3 and the order checks, so a broken picker, a failed build, a lost row or a reordering still fail the
-   Google variant like any other. Only the per-row string and metadata checks are under the declaration.
+4. Each row's `metadata` matches `processing_status: "success"`, `input_format: "column"`, `input_length` (the
+   row's length) and `has_system_message: false` — on every provider. None of these depends on the answer's content.
+5. Each `model_response` is a non-empty string and `metadata.response_length` is its length. On the Google variant
+   this step is declared failing: `test.fail(provider === "google", "#2603 …")` is called after steps 1–4, so a
+   broken picker, a failed build, a lost row, a reordering or broken content-independent metadata still fail the
+   Google variant like any other. Only the string check, the non-empty check and `response_length` (which counts
+   blocks while the defect lasts) are under the declaration, plus the flow cleanup that follows it.
 
 **Setup of tests 2–4 (`beforeAll`, serial block).** Start the mock; create a throwaway user; store its
 `OPENAI_COMPATIBLE_BASE_URL` (the mock) and `OPENAI_COMPATIBLE_API_KEY` (a dummy), base URL first; read its model

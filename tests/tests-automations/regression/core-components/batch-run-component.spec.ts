@@ -179,12 +179,24 @@ test.describe("Batch Run — on a real provider", () => {
           await test.step("the rows keep their order, and each has a non-empty response and its metadata", async () => {
             expect(outcome.rows.map((r) => r.text)).toEqual(rows);
             expect(outcome.rows.map((r) => r.batch_index)).toEqual(rows.map((_, i) => i));
+            // The metadata fields that do not depend on the response's content, asserted
+            // before the declaration below so they fail the Google variant normally too.
+            for (const [i, row] of outcome.rows.entries()) {
+              expect(row.metadata, `row ${i}'s metadata`).toMatchObject({
+                processing_status: "success",
+                input_format: "column",
+                input_length: rows[i].length,
+                has_system_message: false,
+              });
+            }
             // From here the defect decides, on Google only. With langchain-google-genai 4.x,
             // Gemini returns its content as a list of blocks, and Batch Run stores it verbatim
-            // in model_response (measured on 1.14.0.dev44). Everything above still fails the
-            // Google variant normally. When this starts passing, it is a possible fix day:
-            // drop the declaration only after two passing dailies AND the LE-3562 fix is in
-            // the image under test (spec doc › Validation criterion).
+            // in model_response (measured on 1.14.0.dev44), so response_length counts blocks.
+            // Everything above still fails the Google variant normally; the flow cleanup in
+            // `finally` runs after this call, so a cleanup failure there reads as expected too.
+            // When this starts passing, it is a possible fix day: drop the declaration only
+            // after two passing dailies AND the LE-3562 fix is in the image under test
+            // (spec doc › Validation criterion).
             test.fail(
               provider === "google",
               "#2603 (LE-3562): Batch Run stores Gemini's content blocks verbatim in model_response",
@@ -192,13 +204,7 @@ test.describe("Batch Run — on a real provider", () => {
             for (const [i, row] of outcome.rows.entries()) {
               expect(typeof row.model_response, `row ${i}'s response`).toBe("string");
               expect(row.model_response.trim().length, `row ${i}'s response is not empty`).toBeGreaterThan(0);
-              expect(row.metadata, `row ${i}'s metadata`).toMatchObject({
-                processing_status: "success",
-                input_format: "column",
-                input_length: rows[i].length,
-                response_length: row.model_response.length,
-                has_system_message: false,
-              });
+              expect(row.metadata?.response_length, `row ${i}'s response_length`).toBe(row.model_response.length);
             }
           });
         } finally {
