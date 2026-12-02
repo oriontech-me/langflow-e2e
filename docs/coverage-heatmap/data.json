@@ -1214,9 +1214,9 @@
    }
   }
  ],
- "refreshed": "2026-12-01",
+ "refreshed": "2026-12-02",
  "refreshWindow": {
-  "testHealthSince": "2026-10-17",
+  "testHealthSince": "2026-10-18",
   "days": 45
  }
 }
