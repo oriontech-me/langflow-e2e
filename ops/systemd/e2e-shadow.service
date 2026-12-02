@@ -20,6 +20,9 @@ Environment=HOME=/root
 # script already drops the App's three variables, but a root process could still read
 # the key file, or ask git's credential helper, which reads it, for a token. The "-"
 # tolerates the file's absence (temporary mode).
+# It does nothing for step 1b's weekly personal token (ops/runbooks/destination-
+# unreachable.md): that one lives in /root/.e2e-secrets, which this unit reads, so
+# while it stands in for the App its repository scope is the only limit (#2422).
 InaccessiblePaths=-/root/.e2e-app-key.pem
 ExecStart=/root/e2e-qa/ops/vm/run-shadow.sh
 # The official run takes ~19 minutes; the image pull adds about one. Well above both,

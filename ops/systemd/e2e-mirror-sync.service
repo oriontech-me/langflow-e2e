@@ -33,7 +33,9 @@
 # The destination's credential is the GitHub App's, minted per push by
 # scripts/git-credential-destination.sh (#2518); without it every push is refused, and
 # the App needs Workflows: write, or a commit touching .github/workflows/ is refused
-# (measured on the laptop's own push, 2026-11-27).
+# (measured on the laptop's own push, 2026-11-27). Until the App exists, the same helper
+# answers with the weekly personal token instead, when /root/.e2e-secrets opts in with
+# DESTINATION_STATIC_TOKEN=1 (ops/runbooks/destination-unreachable.md, step 1b, #2422).
 #
 # Install:
 #   cp ops/systemd/e2e-mirror-sync.* /etc/systemd/system/
