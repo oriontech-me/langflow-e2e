@@ -1,0 +1,19 @@
+[Unit]
+# The token-remind routine (#2610): remind that the destination's weekly token expires today. See ops/vm/run-token-rotation.sh; the shape
+# every routine shares is ops/vm/lib/routine.sh.
+Description=E2E token-remind routine: remind that the destination's weekly token expires today (VM lane)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# systemd sets no HOME for a system service (#1715).
+Environment=HOME=/root
+ExecStart=/root/e2e-qa/ops/vm/run-token-rotation.sh remind
+# 2 = skipped, 4 = blocked: said by the watchdog, and not a broken unit. This routine
+# never ends blocked; 4 is declared because every routine's unit reads the same
+# (scripts/ops-units.test.mjs).
+SuccessExitStatus=2 4
+# Up to 15 min waiting for the daily lane (never, by the calendar), then one request.
+TimeoutStartSec=30min
+TimeoutStopSec=1min

@@ -371,6 +371,8 @@ reference. In short:
 | `coverage-matrix` | `ops/vm/run-coverage-matrix.sh` | 08:45 | none | 10:30 |
 | `stable-orphans` | `ops/vm/run-stable-orphans.sh` | Mondays 10:00 | none | Mondays 11:45 |
 | `disk` | `ops/vm/run-disk.sh` | 10:45 | daily's priority; heavy only to clean | 12:45 |
+| `token-remind` | `ops/vm/run-token-rotation.sh remind` | Fridays 12:00 | none | Fridays 12:45 |
+| `token-check` | `ops/vm/run-token-rotation.sh check` | Fridays 20:00 | none | Fridays 20:45 |
 
 `coverage-matrix` commits to the **source's** `main` with `SOURCE_PUSH_TOKEN`, the
 credential the daily's auto-removal and history already use, on a tree of its own: the
@@ -413,6 +415,20 @@ over), which the watchdog posts to Slack, beside the reason on a skipped or fail
 too. A full disk is never a red: it is not the
 product's, and a red would open the routine's issue on the destination. It publishes
 nothing itself.
+
+`token-remind` and `token-check` keep the destination's weekly personal token from lapsing
+while there is no GitHub App (#2610). The token lives at most 7 days and is rotated by hand
+every Friday at 17:00 UTC (`ops/runbooks/destination-unreachable.md`, step 1b): the
+destination has no API that creates one. The reminder posts at 12:00 that it expires
+today, and when. The check at 20:00 is silent when the token was renewed and red,
+posted to Slack, when not. "Renewed" means the destination reports an expiry after next
+Friday's 12:00 reminder (6 days 16 hours left at the check; a token with no readable expiry
+is a failed day)
+(`scripts/check-token-rotation.mjs`), not that the token still works: an unrotated token
+answers until the hour it dies. Both do nothing unless the secrets file opts in with
+`DESTINATION_STATIC_TOKEN=1` and holds no App variable, so they go quiet by themselves once
+the App exists. They open no issue, since the token in question is what would open it. A
+check that could not ask the destination is a failed day, and its watchdog says so.
 
 Installing one routine, e.g. `migration` (each routine's units ship with the routine itself):
 

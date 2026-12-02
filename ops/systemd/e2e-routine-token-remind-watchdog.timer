@@ -1,0 +1,15 @@
+[Unit]
+Description=Schedule for the token-remind routine's absence alarm, Fri 12:45 UTC
+
+[Timer]
+# After the unit's TimeoutStartSec (30 min from 12:00 UTC): "still running" then means
+# systemd failed to stop it, not that it was slow. A token-remind that did not run, or could
+# not ask the destination, is said here, so its silence is never mistaken for an ok.
+OnCalendar=Fri 12:45 UTC
+# An alarm that catches up still tells the truth.
+Persistent=true
+AccuracySec=1min
+Unit=e2e-routine-watchdog@token-remind.service
+
+[Install]
+WantedBy=timers.target
