@@ -158,10 +158,56 @@ if (unexpectedPasses > 0) {
   );
 }
 
-if (r.skipped && r.skipped.length) {
+// A failing variant of a loop-generated test() keeps its tag ON PURPOSE (#2604):
+// the one `@stable` element is shared by every variant. Rendered apart from the
+// other skips so a triager cannot read it as removed, nor as a matcher accident.
+const skipped = Array.isArray(r.skipped) ? r.skipped : [];
+// A declared variant whose `test.fail()` body passed is a possible fix day, not a
+// failure (#2009), so it gets its own wording rather than "failing variant".
+const parameterized = skipped.filter((s) => s.parameterized && !s.parameterized.unexpectedPass);
+const parameterizedPasses = skipped.filter((s) => s.parameterized?.unexpectedPass);
+const otherSkips = skipped.filter((s) => !s.parameterized);
+
+if (parameterized.length) {
   lines.push("");
-  lines.push(`⏭️ **Skipped ${r.skipped.length}** (needs manual review):`);
-  for (const s of r.skipped) lines.push(`- \`${s.file}\` — ${s.title} _(${s.reason})_`);
+  lines.push(
+    `🔁 **${parameterized.length} failing variant(s) of a parameterized test — \`@stable\` is still on \`main\`.** ` +
+      "Each comes from a `test()` generated in a loop, whose one `@stable` tag is shared by every variant: " +
+      "removing it would take every other variant out of the daily too (for a loop over providers, " +
+      "including the providers the rotation runs on other days), so it was **not removed** (#2604). " +
+      "Each failing variant needs a dedicated issue, which owns the variant until it passes again or is declared with `test.fail()`.",
+  );
+  lines.push("");
+  for (const s of parameterized) {
+    const p = s.parameterized;
+    lines.push(
+      `- \`${s.file}:${p.testLine}\` — **${s.title}** ` +
+        `_(one tag for every variant of \`${code(p.template)}\`)_`,
+    );
+  }
+}
+
+if (parameterizedPasses.length) {
+  lines.push("");
+  lines.push(
+    `🧪 **${parameterizedPasses.length} declared variant(s) of a parameterized test passed — \`@stable\` is still on \`main\`.** ` +
+      "Each is a `test.fail()` body that passed (#2009): a **possible fix day** of the declared bug, not a failure. " +
+      "Its `@stable` tag is shared by every variant of one `test()` call, so it was **not removed** (#2604). " +
+      "The issue the `test.fail()` cites owns confirming the fix and removing the declaration.",
+  );
+  lines.push("");
+  for (const s of parameterizedPasses) {
+    lines.push(
+      `- \`${s.file}:${s.parameterized.testLine}\` — **${s.title}** ` +
+        `_(one tag for every variant of \`${code(s.parameterized.template)}\`)_`,
+    );
+  }
+}
+
+if (otherSkips.length) {
+  lines.push("");
+  lines.push(`⏭️ **Skipped ${otherSkips.length}** (needs manual review):`);
+  for (const s of otherSkips) lines.push(`- \`${s.file}\` — ${s.title} _(${s.reason})_`);
 }
 
 process.stdout.write(lines.join("\n"));

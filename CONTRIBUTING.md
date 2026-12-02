@@ -866,7 +866,8 @@ Analyst works the triage issue (dispatcher) — order: HARD FAILURES → FLAKES 
       ├─► per WEDGE COLLATERAL failure  (tag still in place)
       │        → NO per-spec issue. Triage the backend outage once, for the run
       │
-      ├─► per ATTRIBUTABLE HARD FAILURE  (tag already auto-removed)
+      ├─► per ATTRIBUTABLE HARD FAILURE  (tag already auto-removed, except a
+      │        loop-generated test()'s shared tag, which is kept: #2604)
       │        → one DEDICATED issue per failure
       │          (group failures that share a root cause into one issue)
       │
@@ -1120,7 +1121,7 @@ Then compare the signatures — the action depends on **what** recurred (same ca
 | Symptom in the latest daily run | History context | Action |
 |---|---|---|
 | Hard failure, **infra signature** (transport-level error — the umbrella lists it as wedge collateral) | any | Not attributable to the spec. `@stable` was **kept** (#1031). **No per-spec issue** — triage the backend outage once for the run. Nothing to restore. |
-| Hard failure (all retries failed) | any | `@stable` was already auto-removed (or the mass-failure guard tripped and left it in place). No manual removal — classify on the dedicated issue and restore the tag when the test is fixed. |
+| Hard failure (all retries failed) | any | `@stable` was already auto-removed (or the mass-failure guard tripped and left it in place). No manual removal — classify on the dedicated issue and restore the tag when the test is fixed. **Exception (#2604):** a variant of a `test()` whose title is a template literal (generated in a loop) keeps its `@stable`, because that one tag is shared by every variant; the umbrella lists it under 🔁 as still on `main` (🧪 when it is a declared variant that passed). Open the dedicated issue as usual; the tag stays. A loop that puts the variant in the `describe` title and keeps the `test()` title literal is **not** covered: its shared tag is still auto-removed (#2606). |
 | Flake (passed on retry) | No matching signature in the last 30 days | Note in the triage; **do not** open an issue yet. The retry budget absorbs single-run noise. |
 | Flake (recurrent) | **Same cause** (matching recurrence key — see the 30-day bullet above) seen before within 30 days | Open a **dedicated issue** (`daily-failure` + `area:<...>`, cite the run ids) **and quarantine via PR as prevention** — remove `@stable` **and** add `test.fixme` (tag removal alone leaves the test red on the impacted-specs gate; #871). Quarantine is manual — the workflow never auto-removes flakes. Lifting it (remove `test.fixme` + restore `@stable`) is a **deliverable of that dedicated issue**. |
 | Flake with a **different** signature | Prior flake on the same test, but a different signature | Treat as a first occurrence of a **new cause** — note it; the raw count alone does not trigger an issue. |

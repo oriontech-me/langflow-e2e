@@ -156,6 +156,33 @@ interface Skipped {
   title: string;
   line: number;
   reason: string;
+  /**
+   * Set when the failure is one variant of a `test()` whose title is a template
+   * literal, i.e. a loop over provider targets (#2604). Its `@stable` element is
+   * shared by every variant, so removing it for one failing variant would drop
+   * the others from the daily. The tag is kept ON PURPOSE, and the umbrella says
+   * so in its own block rather than as a generic "needs manual review".
+   */
+  parameterized?: Parameterized;
+}
+
+/** The shared `test()` a failing variant came from (#2604). */
+export interface Parameterized {
+  /** The title as written in source, substitutions included: `… (${label})`. */
+  template: string;
+  /**
+   * 1-based line of the shared `test()` call.
+   *
+   * There is deliberately no variant count. The report cannot give one: the daily
+   * rotates one provider per day, so its report holds a single variant while the
+   * tag covers every provider on its own day (measured on run 20261202T080018Z).
+   */
+  testLine: number;
+  /**
+   * The variant is a `test.fail()` body that passed (#2009): a possible fix day of
+   * the declared bug, not a failure. The umbrella words it as such.
+   */
+  unexpectedPass: boolean;
 }
 
 /** A hard failure the run cannot attribute to its spec (#1031). */
@@ -656,27 +683,62 @@ interface Match {
   line: number; // 1-based line of the test() call
 }
 
-/** All test() calls in `source` that carry `@stable`, with their line + element. */
-function stableTestMatches(source: ts.SourceFile): Map<string, Match[]> {
+/** A `@stable` test() whose title is a template literal with substitutions (#2604). */
+interface TemplateMatch {
+  /** The title as written, substitutions included — `literalText()`'s rendering. */
+  template: string;
+  /** Matches every title the loop can expand to: literal parts exact, each `${…}` any text. */
+  pattern: RegExp;
+  line: number; // 1-based line of the test() call
+}
+
+/**
+ * The titles a template literal can expand to, as an anchored pattern: its
+ * literal parts verbatim and each substitution as any text, possibly empty.
+ * A title written as `run (${p} / ${m})` becomes `^run \([\s\S]*? \/ [\s\S]*?\)$`.
+ */
+export function templateTitlePattern(node: ts.TemplateExpression): RegExp {
+  const esc = (t: string): string => t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  let src = "^" + esc(node.head.text);
+  for (const span of node.templateSpans) src += "[\\s\\S]*?" + esc(span.literal.text);
+  return new RegExp(src + "$");
+}
+
+/**
+ * All test() calls in `source` that carry `@stable`: by literal title, plus the
+ * ones whose title is a template literal, which no report title can equal.
+ */
+function stableTestMatches(source: ts.SourceFile): {
+  byTitle: Map<string, Match[]>;
+  templates: TemplateMatch[];
+} {
   // keyed by title so we can match a failure by title (+ line as tiebreaker)
   const byTitle = new Map<string, Match[]>();
+  const templates: TemplateMatch[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && isPlainTestCall(node)) {
-      const title = node.arguments.length >= 1 ? literalText(node.arguments[0]) : null;
+      const titleNode = node.arguments.length >= 1 ? node.arguments[0] : null;
+      const title = titleNode ? literalText(titleNode) : null;
       const element = findStableElement(node);
       if (title !== null && element) {
-        const array = element.parent as ts.ArrayLiteralExpression;
         const line =
           source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        const list = byTitle.get(title) || [];
-        list.push({ element, array, line });
-        byTitle.set(title, list);
+        if (titleNode && ts.isTemplateExpression(titleNode)) {
+          // Never a removal candidate: its one `@stable` element is shared by every
+          // variant the loop generates, so it is not keyed by title at all (#2604).
+          templates.push({ template: title, pattern: templateTitlePattern(titleNode), line });
+        } else {
+          const array = element.parent as ts.ArrayLiteralExpression;
+          const list = byTitle.get(title) || [];
+          list.push({ element, array, line });
+          byTitle.set(title, list);
+        }
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return byTitle;
+  return { byTitle, templates };
 }
 
 /** Character range [start, end) to delete to drop one array element cleanly. */
@@ -841,7 +903,7 @@ function main(): void {
     }
     let text = fs.readFileSync(file, "utf8");
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-    const matches = stableTestMatches(source);
+    const { byTitle: matches, templates } = stableTestMatches(source);
 
     // Resolve each failure to a single @stable test() element, then splice from
     // the END of the file backwards so earlier offsets stay valid.
@@ -854,6 +916,29 @@ function main(): void {
       } else if (candidates.length > 1) {
         // Duplicate titles in one file: disambiguate by the reported line.
         match = candidates.find((c) => c.line === f.line);
+      }
+      if (!match && candidates.length === 0) {
+        // One variant of a loop-generated test() (#2604). Its @stable is shared by
+        // every variant, so it is kept on purpose and the skip says why. Every
+        // variant reports the line of the one test() call (spec.line is the call's
+        // start line), so the line is REQUIRED, not a tie-break: a describe-tagged
+        // literal test elsewhere whose title happens to fit a template's shape must
+        // not be reported as a variant of a different test().
+        const shared = templates.find((t) => t.line === f.line && t.pattern.test(f.title));
+        if (shared) {
+          result.skipped.push({
+            file: rel,
+            title: f.title,
+            line: f.line,
+            reason: "parameterized title: @stable is shared by every variant of this test()",
+            parameterized: {
+              template: shared.template,
+              testLine: shared.line,
+              unexpectedPass: f.unexpectedPass,
+            },
+          });
+          continue;
+        }
       }
       if (!match) {
         // No @stable in the test()'s own tag array. Either it's inherited from a
