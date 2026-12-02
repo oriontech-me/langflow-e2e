@@ -1,0 +1,13 @@
+[Unit]
+Description=Schedule for the E2E token-check routine, Fri 20:00 UTC
+
+[Timer]
+# Three hours after the rotation slot (17:00 UTC, 14:00 in Brasilia, runbook step 1b), still in business hours, so an alert can be acted on the same day.
+OnCalendar=Fri 20:00 UTC
+# A routine that catches up gives a result for a day it did not observe.
+Persistent=false
+AccuracySec=1min
+Unit=e2e-routine-token-check.service
+
+[Install]
+WantedBy=timers.target

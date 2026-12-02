@@ -1,0 +1,13 @@
+[Unit]
+Description=Schedule for the E2E token-remind routine, Fri 12:00 UTC
+
+[Timer]
+# Friday morning, after the daily (08:00) and the migration routine (09:15): the token still works, and the person who rotates it is at work.
+OnCalendar=Fri 12:00 UTC
+# A routine that catches up gives a result for a day it did not observe.
+Persistent=false
+AccuracySec=1min
+Unit=e2e-routine-token-remind.service
+
+[Install]
+WantedBy=timers.target
