@@ -34,7 +34,8 @@
 #   LANE_FILE        default /root/.e2e-lane
 #   CREDENTIAL_HELPER  the git credential helper for the destination (default: this
 #                    clone's scripts/git-credential-destination.sh, which mints a GitHub
-#                    App installation token, #2518). Empty uses git's own configuration.
+#                    App installation token, #2518, or answers with step 1b's weekly
+#                    personal token while there is no App, #2422). Empty uses git's own configuration.
 #   DRY_RUN, ALLOW_OVERWRITE  0/1, as above
 #
 # Exit: 0 pushed, up to date, or a clean dry run; 1 the fetch or the destination listing
@@ -76,7 +77,8 @@ fi
 # Never a prompt: a unit has no terminal, and a prompt would hang the timer's run.
 export GIT_TERMINAL_PROMPT=0
 # The destination's credential: only the helper this repository ships, so a personal
-# token in root's git configuration is never what pushes (#2490).
+# token in root's git configuration is never what pushes (#2490). The one personal token
+# that can push is step 1b's, opted in through the secrets file while there is no App.
 GIT=(git -C "$MIRROR_DIR")
 if [ -n "$CREDENTIAL_HELPER" ]; then
   GIT+=(-c credential.helper= -c "credential.helper=$CREDENTIAL_HELPER")

@@ -123,12 +123,42 @@ test("git's helper answers the destination's https host with a minted token, and
     assert.equal(r.stdout, "", why);
   }
   assert.equal((await helper("store", "protocol=https\nhost=ghe.example.invalid\npassword=x\n\n", app)).stdout, "", "store is ignored");
-  // No App: the static personal token is never handed to git.
+  // No App and no opt-in: the static personal token is never handed to git.
   const noApp = await helper("get", "protocol=https\nhost=ghe.example.invalid\n\n", { secrets: { GITHUB_TOKEN: "static-personal" } });
   assert.equal(noApp.stdout, "");
   // A refused App answers nothing, so git fails as it would without a helper.
   const refused = await helper("get", "protocol=https\nhost=ghe.example.invalid\n\n", { secrets: APP({ GITHUB_APP_PRIVATE_KEY_FILE: WRONG_KEY }) });
   assert.equal(refused.stdout, "");
+});
+
+test("with the opt-in and no App, git's helper answers with the static token (#2422)", async () => {
+  const req = "protocol=https\nhost=ghe.example.invalid\n\n";
+  const ok = await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "1", GITHUB_TOKEN: "pat-weekly" } });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout, "username=x-access-token\npassword=pat-weekly\n");
+  const ghOnly = await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "1", GH_TOKEN: "pat-gh" } });
+  assert.equal(ghOnly.stdout, "username=x-access-token\npassword=pat-gh\n", "GH_TOKEN when GITHUB_TOKEN is absent");
+
+  // Still the destination's https host only, and still nothing written on store.
+  const optIn = { secrets: { DESTINATION_STATIC_TOKEN: "1", GITHUB_TOKEN: "pat-weekly" } };
+  assert.equal((await helper("get", "protocol=https\nhost=github.com\n\n", optIn)).stdout, "", "another host");
+  assert.equal((await helper("get", "protocol=http\nhost=ghe.example.invalid\n\n", optIn)).stdout, "", "plain http");
+  assert.equal((await helper("store", "protocol=https\nhost=ghe.example.invalid\npassword=x\n\n", optIn)).stdout, "", "store is ignored");
+
+  // The opt-in with no token answers nothing.
+  assert.equal((await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "1" } })).stdout, "");
+  // Any other value is not the opt-in.
+  assert.equal((await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "yes", GITHUB_TOKEN: "pat-weekly" } })).stdout, "");
+
+  // An App, even an incomplete one, takes precedence: never the static token.
+  const partial = await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "1", GITHUB_TOKEN: "pat-weekly", GITHUB_APP_PRIVATE_KEY_FILE: KEY } });
+  assert.equal(partial.stdout, "");
+  const idOnly = await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "1", GITHUB_TOKEN: "pat-weekly", GITHUB_APP_INSTALLATION_ID: "4242" } });
+  assert.equal(idOnly.stdout, "", "any one App variable is enough to keep the token out");
+  const refused = await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "1", GITHUB_TOKEN: "pat-weekly", ...APP({ GITHUB_APP_PRIVATE_KEY_FILE: WRONG_KEY }) } });
+  assert.equal(refused.stdout, "", "a refused App does not fall back");
+  const minted = await helper("get", req, { secrets: { DESTINATION_STATIC_TOKEN: "1", GITHUB_TOKEN: "pat-weekly", ...APP() } });
+  assert.match(minted.stdout, /^username=x-access-token\npassword=ghs_minted_\d+\n$/);
 });
 
 test("the reachability alarm reads a refused App as a refused credential", async () => {

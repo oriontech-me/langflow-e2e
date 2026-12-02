@@ -176,9 +176,10 @@ Two things must be true, and the alarm tells them apart:
   `scripts/mint-app-token.mjs`, wired into the daily, the routines and this alarm by
   `scripts/lib/destination-token.sh`, and into git by
   `scripts/git-credential-destination.sh`). The third message above means this part is
-  missing: stay in temporary mode until it is installed.
+  missing: stay in temporary mode until it, or the weekly personal token of step 1b
+  that stands in for it until the App exists, is in place.
 
-**Install the App's key, never a token.** An installation token pasted in by hand,
+**Install the App's key, never an installation token.** An installation token pasted in by hand,
 wherever git and the API read it, passes both checks, because it is valid when they
 run, and is refused within the hour: the next daily would then die in its credential
 preflight with temporary mode already gone (#2519). Do not read the API check's answer
@@ -197,18 +198,23 @@ cp /root/e2e-qa/ops/systemd/e2e-shadow.service /root/e2e-qa/ops/systemd/e2e-on-d
 systemctl daemon-reload
 systemctl show e2e-shadow.service e2e-on-demand.service -p InaccessiblePaths   # both name the key
 install -m 600 /dev/stdin /root/.e2e-app-key.pem    # paste the .pem, then Ctrl-D
-cat >> /root/.e2e-secrets <<'EOF'
-export GITHUB_APP_ID=<App ID>
-export GITHUB_APP_INSTALLATION_ID=<installation ID>
+app_id='<App ID>' app_inst='<installation ID>'
+. /root/.e2e-lane
+# A mint, end to end, BEFORE anything is written: prints "minted an installation
+# token, expires …" or names the cause. The App's variables reach the secrets file only
+# on success: once any of them is there, the git helper stops answering with step 1b's
+# weekly token, so a failed install must leave the file as it was. On success the static
+# token leaves: with the App's three variables present every consumer mints its own,
+# and a personal token left behind would only outlive the person.
+if ( cd /root/e2e-qa && . /root/.e2e-secrets && . /root/.e2e-lane && export ISSUE_HOST DESTINATION_PROXY NODE_EXTRA_CA_CERTS \
+     && GITHUB_APP_ID="$app_id" GITHUB_APP_INSTALLATION_ID="$app_inst" GITHUB_APP_PRIVATE_KEY_FILE=/root/.e2e-app-key.pem \
+        node scripts/mint-app-token.mjs > /dev/null ); then
+  sed -i '/^export \(GH_TOKEN\|GITHUB_TOKEN\|DESTINATION_STATIC_TOKEN\|CREDENTIAL_WARN_DAYS\)=/d' /root/.e2e-secrets
+  cat >> /root/.e2e-secrets <<EOF
+export GITHUB_APP_ID=$app_id
+export GITHUB_APP_INSTALLATION_ID=$app_inst
 export GITHUB_APP_PRIVATE_KEY_FILE=/root/.e2e-app-key.pem
 EOF
-. /root/.e2e-lane
-# A mint, end to end, BEFORE the static token goes: prints "minted an installation
-# token, expires …" or names the cause. Only on success does the static token leave:
-# with the App's three variables present every consumer mints its own, and a personal
-# token left behind would only outlive the person.
-if ( cd /root/e2e-qa && . /root/.e2e-secrets && export ISSUE_HOST && node scripts/mint-app-token.mjs > /dev/null ); then
-  sed -i '/^export \(GH_TOKEN\|GITHUB_TOKEN\)=/d' /root/.e2e-secrets
   # The clone's own configuration, the host only, on an emptied list: another helper
   # (store, cache) would otherwise keep each minted token and answer with it once it
   # has expired.
@@ -216,7 +222,7 @@ if ( cd /root/e2e-qa && . /root/.e2e-secrets && export ISSUE_HOST && node script
   git -C /root/e2e-qa config --add "credential.https://${ISSUE_HOST}.helper" /root/e2e-qa/scripts/git-credential-destination.sh
   echo "the App's credential is installed"
 else
-  echo "the mint failed (cause above): fix it before going on; the static token is still in place"
+  echo "the mint failed (cause above): nothing was written, and the static token is still in place"
 fi
 ```
 
@@ -231,7 +237,63 @@ with a 7-day horizon; a key has none, so revoke and rotate it from the App's set
 the moment it is suspected, and treat running the daily under its own user as the
 lasting fix.
 
-**2. Leave temporary mode.** When the network is back and the mint above works, undo
+**1b. While there is no App: a personal access token, rotated every Friday.** Decided on
+2026-12-02, because the App had not been approved. A token on the destination lasts at
+most 7 days, so this is a weekly chore, not a fix, and the App above stays the lasting
+credential: the day it exists, install it and delete the two token lines and the opt-in
+below.
+
+**Use a fine-grained token scoped to the destination repository alone**, with Contents,
+Issues and Workflows set to write (Workflows, or a mirror push of a commit touching
+`.github/workflows/` is refused). The scope is the whole of the protection here: while
+this step holds, the shadow and on-demand units, which run a branch's code as root, can
+read `/root/.e2e-secrets` and ask git's helper, and the key's `InaccessiblePaths=` does
+nothing for a token. A classic `repo` token would hand them every repository its owner
+can write to. If the destination does not offer fine-grained tokens, or the organisation
+has not approved one, stop and take it to the team lead rather than reach for a classic
+token.
+
+The token reaches git only through `DESTINATION_STATIC_TOKEN=1`: without it the helper
+keeps a personal token out of git, and with any App variable present the App wins, a
+broken App included. On the VM, as root, in bash (`read -s -p` is bash's):
+
+```bash
+umask 077
+. /root/.e2e-lane
+# Paste the token at the prompt; it is not echoed and stays out of the shell history.
+read -rs -p 'token: ' tok; echo
+sed -i '/^export \(GH_TOKEN\|GITHUB_TOKEN\|DESTINATION_STATIC_TOKEN\|CREDENTIAL_WARN_DAYS\)=/d' /root/.e2e-secrets
+cat >> /root/.e2e-secrets <<EOF
+export GITHUB_TOKEN=$tok
+export GH_TOKEN=$tok
+export DESTINATION_STATIC_TOKEN=1
+export CREDENTIAL_WARN_DAYS=2
+EOF
+unset tok
+chmod 600 /root/.e2e-secrets
+# The same helper as the App's, on an emptied list for the destination host only.
+git -C /root/e2e-qa config --replace-all "credential.https://${ISSUE_HOST}.helper" ''
+git -C /root/e2e-qa config --add "credential.https://${ISSUE_HOST}.helper" /root/e2e-qa/scripts/git-credential-destination.sh
+GIT_TERMINAL_PROMPT=0 git -C /root/e2e-qa ls-remote "https://${ISSUE_HOST}/${ISSUE_REPO}" HEAD > /dev/null \
+  && echo "git accepts the token" || echo "git refused the token: check its scope and the proxy"
+```
+
+`CREDENTIAL_WARN_DAYS=2` makes the daily's preflight warn from two days before the
+token's end. Its default, 21, would warn on every run of a 7-day token, and a warning
+that is always there is never read. **The rotation is the same block, every Friday at
+17:00 UTC (14:00 in Brasília)**, with a new token, by hand: the destination has no API that
+creates a personal token. The slot is after everything that uses the destination on a
+Friday morning (the daily at 08:00 UTC, the migration routine from 09:15 UTC, their
+watchdogs until 12:45 UTC), so the old token dies only after its last scheduled use. Keep
+the hour fixed: a token dies at the hour it was created, seven days later, so a rotation
+later than the last one leaves the mirror sync (every 15 minutes) and the hourly alarm
+refused in between, and the alarm then posts *"reaches the destination, but its
+credential is refused"*, which is the reminder of last resort. A token that lapses makes the next daily stop at its credential
+preflight before testing anything; the way out is the same block, or temporary mode
+again.
+
+**2. Leave temporary mode.** When the network is back and the mint above (or, without
+an App, the token check in step 1b) works, undo
 step 2 before the next daily. On the VM, as root:
 
 ```bash
