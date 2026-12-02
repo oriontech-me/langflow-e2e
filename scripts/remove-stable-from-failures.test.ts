@@ -25,12 +25,14 @@ import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import * as ts from "typescript";
 import {
   attemptKey,
   collectHardFailures,
   earlierFailedAttempts,
   lastFailureError,
   normalizeSpecPath,
+  templateTitlePattern,
 } from "./remove-stable-from-failures";
 // The corroboration join is a string compare ACROSS two scripts in two
 // languages, so both read the ONE normaliser and this asserts they do.
@@ -48,7 +50,13 @@ interface Result {
   unexpectedPasses: number;
   guardCount: number;
   removed: Array<{ file: string; title: string; line: number; soleTag: boolean }>;
-  skipped: Array<{ file: string; title: string; line: number; reason: string }>;
+  skipped: Array<{
+    file: string;
+    title: string;
+    line: number;
+    reason: string;
+    parameterized?: { template: string; testLine: number; unexpectedPass: boolean };
+  }>;
   exempt: Array<{
     file: string;
     title: string;
@@ -1668,4 +1676,257 @@ test("a payload that does not claim BOTH measured and reportRead corroborates no
   });
   assert.equal(result.exempt.length, 1);
   assert.equal(result.exempt[0].via, "earlier-attempt");
+});
+
+// ─── Parameterized titles (#2604) ────────────────────────────────────────────
+//
+// A `test()` generated in a loop over provider targets has ONE `@stable` element
+// shared by every variant. Removing it for one failing variant would drop the
+// others from the daily, so the decision on #2604 was to keep the tag and say so.
+// Before #2604 the same failure was skipped too, but as a generic "title
+// mismatch", indistinguishable from a matcher bug.
+
+/** The shape of `batch-run-component.spec.ts`: a literal test, then a loop. */
+const LOOP_SPEC = [
+  "import { test } from '../fixtures/fixtures';",
+  "",
+  'test("literal sibling", { tag: ["@stable", "@components"] }, async () => {});',
+  "",
+  "for (const { label } of targets) {",
+  "  test(",
+  "    `N rows in, N outputs (${label})`,",
+  '    { tag: ["@stable", "@components"] },',
+  "    async () => {},",
+  "  );",
+  "}",
+  "",
+].join("\n");
+
+const VARIANTS = [
+  "N rows in, N outputs (openai / gpt-4o-mini)",
+  "N rows in, N outputs (anthropic / claude-haiku-4-5)",
+  "N rows in, N outputs (google / gemini-2.5-flash)",
+];
+
+/** Runs the script over LOOP_SPEC with the given report specs; returns result + source after. */
+function runLoopSpec(specs: Array<{ title: string; line: number; status: string; results?: unknown[] }>): {
+  result: Result;
+  after: string;
+} {
+  const dir = makeTempDir("autoremove-2604-");
+  try {
+    fs.writeFileSync(path.join(dir, "fixture-2604.spec.ts"), LOOP_SPEC);
+    const report = {
+      config: { rootDir: dir },
+      suites: [
+        {
+          file: "fixture-2604.spec.ts",
+          specs: specs.map((s) => ({
+            title: s.title,
+            file: "fixture-2604.spec.ts",
+            line: s.line,
+            tests: [{ status: s.status, ...(s.results ? { results: s.results } : {}) }],
+          })),
+        },
+      ],
+    };
+    fs.writeFileSync(path.join(dir, "results.json"), JSON.stringify(report));
+    const stdout = execFileSync(process.execPath, ["--require", "ts-node/register", SCRIPT], {
+      encoding: "utf-8",
+      env: { ...process.env, PLAYWRIGHT_JSON: path.join(dir, "results.json"), MAX_AUTO_REMOVE: "5" },
+    });
+    return {
+      result: JSON.parse(stdout) as Result,
+      after: fs.readFileSync(path.join(dir, "fixture-2604.spec.ts"), "utf-8"),
+    };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("one failing variant of a loop keeps the shared @stable, and the skip names the parameterized case", () => {
+  const { result, after } = runLoopSpec([
+    { title: "literal sibling", line: 3, status: "expected" },
+    { title: VARIANTS[0], line: 6, status: "expected" },
+    { title: VARIANTS[1], line: 6, status: "expected" },
+    { title: VARIANTS[2], line: 6, status: "unexpected" },
+  ]);
+
+  assert.equal(result.status, "none");
+  assert.equal(after, LOOP_SPEC, "the spec is not rewritten");
+  assert.equal(result.skipped.length, 1);
+  const [skip] = result.skipped;
+  assert.equal(skip.title, VARIANTS[2]);
+  assert.equal(skip.reason, "parameterized title: @stable is shared by every variant of this test()");
+  assert.deepEqual(skip.parameterized, {
+    template: "N rows in, N outputs (${label})",
+    testLine: 6,
+    unexpectedPass: false,
+  });
+});
+
+test("the fix day of a declared variant (an unexpected pass) keeps the shared @stable too", () => {
+  // The case that ruled out "match by line, then remove": the google variant is
+  // declared with test.fail() (LE-3562). The day upstream fixes it, its body passes,
+  // Playwright reports `unexpected`, and the tag must not go for all three.
+  const { result, after } = runLoopSpec([
+    { title: VARIANTS[0], line: 6, status: "expected" },
+    { title: VARIANTS[1], line: 6, status: "expected" },
+    {
+      title: VARIANTS[2],
+      line: 6,
+      status: "unexpected",
+      results: [{ status: "passed", retry: 0 }],
+    },
+  ]);
+
+  assert.equal(result.unexpectedPasses, 1);
+  assert.equal(result.status, "none");
+  assert.equal(after, LOOP_SPEC);
+  assert.equal(result.skipped[0].parameterized?.testLine, 6);
+  assert.equal(result.skipped[0].parameterized?.unexpectedPass, true, "the umbrella words a fix day apart");
+});
+
+test("a literal-titled sibling in the same file is still removed in the same run", () => {
+  const { result, after } = runLoopSpec([
+    { title: "literal sibling", line: 3, status: "unexpected" },
+    { title: VARIANTS[0], line: 6, status: "expected" },
+    { title: VARIANTS[2], line: 6, status: "unexpected" },
+  ]);
+
+  assert.equal(result.status, "removed");
+  assert.deepEqual(result.removed.map((r) => r.title), ["literal sibling"]);
+  assert.match(after, /test\("literal sibling", \{ tag: \["@components"\] \}/);
+  // The loop's tag survives.
+  assert.match(after, /\{ tag: \["@stable", "@components"\] \},\n {4}async/);
+  assert.equal(result.skipped[0].parameterized?.testLine, 6);
+});
+
+test("a title no template can produce keeps the generic reason", () => {
+  const { result } = runLoopSpec([{ title: "something else entirely", line: 40, status: "unexpected" }]);
+
+  assert.equal(result.skipped.length, 1);
+  assert.equal(result.skipped[0].reason, "no per-test @stable (describe-level tag or title mismatch)");
+  assert.equal(result.skipped[0].parameterized, undefined);
+});
+
+test("templateTitlePattern keeps the literal parts exact, regex metacharacters included", () => {
+  const source = ts.createSourceFile(
+    "x.ts",
+    "test(`run (${p} / ${m}) [x] $1.5?`, {}, () => {});",
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  let node: ts.TemplateExpression | undefined;
+  const find = (n: ts.Node): void => {
+    if (ts.isTemplateExpression(n)) node = n;
+    ts.forEachChild(n, find);
+  };
+  find(source);
+  const pattern = templateTitlePattern(node!);
+
+  assert.ok(pattern.test("run (openai / gpt-4o) [x] $1.5?"));
+  assert.ok(pattern.test("run ( / ) [x] $1.5?"), "a substitution may expand to nothing");
+  assert.ok(!pattern.test("run (openai / gpt-4o) [x] $1x5?"), "a literal `.` is not a wildcard");
+  assert.ok(!pattern.test("prefix run (a / b) [x] $1.5?"), "anchored at the start");
+  assert.ok(!pattern.test("run (a / b) [x] $1.5? suffix"), "anchored at the end");
+});
+
+test("the daily's single-provider report keeps the tag too — it covers the other days' providers", () => {
+  // The daily rotates one provider per day, so its report holds ONE variant of the
+  // loop (run 20261202T080018Z). The tag still covers every provider on its day.
+  const { result, after } = runLoopSpec([{ title: VARIANTS[2], line: 6, status: "unexpected" }]);
+
+  assert.equal(result.status, "none");
+  assert.equal(after, LOOP_SPEC);
+  assert.equal(result.skipped[0].reason, "parameterized title: @stable is shared by every variant of this test()");
+});
+
+test("a describe-tagged literal test whose title fits a template is NOT reported as its variant", () => {
+  // Every variant of a template test() reports that call's line, so a failure at
+  // another line is a different test — here one whose @stable comes from its
+  // describe block, which keeps the generic reason.
+  const dir = makeTempDir("autoremove-2604-line-");
+  try {
+    const source = [
+      'test.describe("suite", { tag: ["@stable"] }, () => {',
+      '  test("upload a broken file through the Files page", async () => {});',
+      "});",
+      "for (const ext of exts) {",
+      '  test(`upload a ${ext} file through the Files page`, { tag: ["@stable"] }, async () => {});',
+      "}",
+      "",
+    ].join("\n");
+    fs.writeFileSync(path.join(dir, "fixture-2604-line.spec.ts"), source);
+    const report = {
+      config: { rootDir: dir },
+      suites: [
+        {
+          file: "fixture-2604-line.spec.ts",
+          specs: [
+            {
+              title: "upload a broken file through the Files page",
+              file: "fixture-2604-line.spec.ts",
+              line: 2,
+              tests: [{ status: "unexpected" }],
+            },
+          ],
+        },
+      ],
+    };
+    fs.writeFileSync(path.join(dir, "results.json"), JSON.stringify(report));
+    const stdout = execFileSync(process.execPath, ["--require", "ts-node/register", SCRIPT], {
+      encoding: "utf-8",
+      env: { ...process.env, PLAYWRIGHT_JSON: path.join(dir, "results.json"), MAX_AUTO_REMOVE: "5" },
+    });
+    const result = JSON.parse(stdout) as Result;
+
+    assert.equal(result.skipped.length, 1);
+    assert.equal(result.skipped[0].reason, "no per-test @stable (describe-level tag or title mismatch)");
+    assert.equal(result.skipped[0].parameterized, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("two templates in one file: the failure is attributed to the one at its line", () => {
+  const dir = makeTempDir("autoremove-2604-two-");
+  try {
+    const source = [
+      "for (const p of ps) {",
+      '  test(`run ${p}`, { tag: ["@stable"] }, async () => {});',
+      "}",
+      "for (const q of qs) {",
+      '  test(`run ${q} again`, { tag: ["@stable"] }, async () => {});',
+      "}",
+      "",
+    ].join("\n");
+    fs.writeFileSync(path.join(dir, "fixture-2604-two.spec.ts"), source);
+    // "run x again" fits BOTH templates (`run ${p}` takes "x again").
+    const report = {
+      config: { rootDir: dir },
+      suites: [
+        {
+          file: "fixture-2604-two.spec.ts",
+          specs: [{ title: "run x again", file: "fixture-2604-two.spec.ts", line: 5, tests: [{ status: "unexpected" }] }],
+        },
+      ],
+    };
+    fs.writeFileSync(path.join(dir, "results.json"), JSON.stringify(report));
+    const stdout = execFileSync(process.execPath, ["--require", "ts-node/register", SCRIPT], {
+      encoding: "utf-8",
+      env: { ...process.env, PLAYWRIGHT_JSON: path.join(dir, "results.json"), MAX_AUTO_REMOVE: "5" },
+    });
+    const result = JSON.parse(stdout) as Result;
+
+    assert.equal(result.status, "none");
+    assert.deepEqual(result.skipped[0].parameterized, {
+      template: "run ${q} again",
+      testLine: 5,
+      unexpectedPass: false,
+    });
+    assert.equal(fs.readFileSync(path.join(dir, "fixture-2604-two.spec.ts"), "utf-8"), source);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -381,3 +381,92 @@ test("the claim sentences are the shared ones, byte for byte (#1822)", () => {
   assert.ok(!text.includes("Auto-removed"));
   assert.match(text, /a\.spec\.ts/, "the list itself must survive the correction");
 });
+
+// ─── Parameterized titles (#2604) ────────────────────────────────────────────
+// A failing variant of a loop-generated test keeps its shared `@stable` on
+// purpose. The umbrella must say the tag is still on `main` and why, in its own
+// block: under "Skipped (needs manual review)" it read as a matcher accident.
+
+const variantSkip = {
+  file: "tests/x/batch-run-component.spec.ts",
+  title: "N rows in, N outputs (google / gemini-2.5-flash)",
+  line: 135,
+  reason: "parameterized title: @stable is shared by every variant of this test()",
+  parameterized: { template: "N rows in, N outputs (${label})", testLine: 135, unexpectedPass: false },
+};
+
+test("a failing variant of a parameterized test says the tag is still on main, and why", () => {
+  const md = render({
+    status: "none",
+    threshold: 5,
+    hardFailures: 1,
+    attributableFailures: 1,
+    removed: [],
+    skipped: [variantSkip],
+    exempt: [],
+  });
+
+  assert.match(md, /1 failing variant\(s\) of a parameterized test — `@stable` is still on `main`/);
+  assert.match(md, /\(for a loop over providers, including the providers the rotation runs on other days\), so it was \*\*not removed\*\* \(#2604\)/);
+  assert.match(md, /needs a dedicated issue/);
+  assert.match(
+    md,
+    /- `tests\/x\/batch-run-component\.spec\.ts:135` — \*\*N rows in, N outputs \(google \/ gemini-2\.5-flash\)\*\* _\(one tag for every variant of `N rows in, N outputs \(\$\{label\}\)`\)_/,
+  );
+  // Not mixed into the generic block, which a triager reads as a matcher accident.
+  assert.doesNotMatch(md, /needs manual review/);
+});
+
+test("parameterized and other skips render in separate blocks", () => {
+  const md = render({
+    status: "none",
+    threshold: 5,
+    hardFailures: 2,
+    attributableFailures: 2,
+    removed: [],
+    skipped: [variantSkip, { file: "tests/x/ghost.spec.ts", title: "t1", line: 4, reason: "spec file not found" }],
+    exempt: [],
+  });
+
+  assert.match(md, /1 failing variant\(s\) of a parameterized test/);
+  assert.match(md, /⏭️ \*\*Skipped 1\*\* \(needs manual review\):\n- `tests\/x\/ghost\.spec\.ts` — t1 _\(spec file not found\)_/);
+  assert.ok(
+    md.indexOf("parameterized test") < md.indexOf("needs manual review"),
+    "the kept-tag block comes first",
+  );
+});
+
+test("a backtick in the template cannot break the issue body's code span", () => {
+  const md = render({
+    status: "none",
+    threshold: 5,
+    hardFailures: 1,
+    attributableFailures: 1,
+    removed: [],
+    skipped: [{ ...variantSkip, parameterized: { ...variantSkip.parameterized, template: "a `b` (${x})" } }],
+    exempt: [],
+  });
+
+  assert.match(md, /every variant of `a 'b' \(\$\{x\}\)`/);
+});
+
+test("a declared variant that passed is worded as a possible fix day, not a failing variant", () => {
+  // The fix day of LE-3562: the google variant's test.fail() body passes.
+  const md = render({
+    status: "none",
+    threshold: 5,
+    hardFailures: 1,
+    attributableFailures: 1,
+    unexpectedPasses: 1,
+    guardCount: 0,
+    removed: [],
+    skipped: [{ ...variantSkip, parameterized: { ...variantSkip.parameterized, unexpectedPass: true } }],
+    exempt: [],
+  });
+
+  assert.match(md, /1 declared variant\(s\) of a parameterized test passed — `@stable` is still on `main`/);
+  assert.match(md, /possible fix day/);
+  assert.match(md, /The issue the `test\.fail\(\)` cites owns confirming the fix/);
+  assert.doesNotMatch(md, /failing variant/);
+  assert.doesNotMatch(md, /needs a dedicated issue/);
+});
