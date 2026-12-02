@@ -280,10 +280,15 @@ GIT_TERMINAL_PROMPT=0 git -C /root/e2e-qa ls-remote "https://${ISSUE_HOST}/${ISS
 
 `CREDENTIAL_WARN_DAYS=2` makes the daily's preflight warn from two days before the
 token's end. Its default, 21, would warn on every run of a 7-day token, and a warning
-that is always there is never read. **The rotation is the same block, every Friday,
-before 08:00 UTC**, with a new token: a token created at a given hour dies at that hour
-seven days later, so a rotation later on Friday than the last one leaves the daily, the
-routines and the mirror refused in between. A token that lapses makes the next daily stop at its credential
+that is always there is never read. **The rotation is the same block, every Friday at
+17:00 UTC (14:00 in Brasília)**, with a new token, by hand: the destination has no API that
+creates a personal token. The slot is after everything that uses the destination on a
+Friday morning (the daily at 08:00 UTC, the migration routine from 09:15 UTC, their
+watchdogs until 12:45 UTC), so the old token dies only after its last scheduled use. Keep
+the hour fixed: a token dies at the hour it was created, seven days later, so a rotation
+later than the last one leaves the mirror sync (every 15 minutes) and the hourly alarm
+refused in between, and the alarm then posts *"reaches the destination, but its
+credential is refused"*, which is the reminder of last resort. A token that lapses makes the next daily stop at its credential
 preflight before testing anything; the way out is the same block, or temporary mode
 again.
 
