@@ -373,6 +373,7 @@ reference. In short:
 | `disk` | `ops/vm/run-disk.sh` | 10:45 | daily's priority; heavy only to clean | 12:45 |
 | `token-remind` | `ops/vm/run-token-rotation.sh remind` | Fridays 12:00 | none | Fridays 12:45 |
 | `token-check` | `ops/vm/run-token-rotation.sh check` | Fridays 20:00 | none | Fridays 20:45 |
+| `issues-ingest` | `ops/vm/run-issues-ingest.sh` | every two hours, 12:00-22:00 | none | 22:45 |
 
 `coverage-matrix` commits to the **source's** `main` with `SOURCE_PUSH_TOKEN`, the
 credential the daily's auto-removal and history already use, on a tree of its own: the
@@ -429,6 +430,25 @@ answers until the hour it dies. Both do nothing unless the secrets file opts in 
 `DESTINATION_STATIC_TOKEN=1` and holds no App variable, so they go quiet by themselves once
 the App exists. They open no issue, since the token in question is what would open it. A
 check that could not ask the destination is a failed day, and its watchdog says so.
+
+`issues-ingest` sends the destination's issues to the QA platform's ingestion endpoint
+(`/fn/e2e-issues-ingest`), for its issue SLA screen (#2614): the platform holds no
+destination credential, so this machine reads and pushes. The work is
+`scripts/issues-ingest.mjs`. The first run sends every issue; later runs send only those
+updated since the cursor in its state directory (with a 10-minute overlap), which moves
+only on a green run, so a failed slot is sent again by the next one and the platform's
+upsert makes the repeat harmless. The destination's credential is the one every caller
+here uses (the App's minted token, else the weekly static token); the endpoint is
+`QA_ISSUES_INGEST_ENDPOINT` in `/root/.e2e-secrets` when set, else `/fn/e2e-issues-ingest`
+on the host of `QA_PLATFORM_ENDPOINT`, with `QA_E2E_AUTOMATION_TOKEN`. Each request holds
+at most 100 issues and 1 MiB, each issue its first 100 comments; an issue that alone
+exceeds the budget loses comments, then body, and is counted in `TRIMMED`. Red means the
+platform refused a request as invalid (what this routine sends breaks the endpoint's
+contract) and opens the routine's issue; a destination or platform that cannot be reached,
+or refuses a credential, is a failed run, said by the watchdog after the day's last slot.
+An `ALARM` reports spec references the platform could not store. `INGEST_DRY_RUN=1` reads
+and builds the requests, sends nothing and keeps the cursor; `INGEST_FULL=1` ignores the
+cursor once.
 
 Installing one routine, e.g. `migration` (each routine's units ship with the routine itself):
 

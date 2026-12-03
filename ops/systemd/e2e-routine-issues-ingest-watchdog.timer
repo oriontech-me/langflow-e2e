@@ -1,0 +1,17 @@
+[Unit]
+Description=Schedule for the issues-ingest routine's absence alarm, weekdays 22:45 UTC
+
+[Timer]
+# After the day's last run and its TimeoutStartSec (30 min from 22:00 UTC): "still
+# running" then means systemd failed to stop it. The watchdog reads that last run only;
+# an earlier failed slot needs no alarm of its own, because its issues are sent by the
+# next green run (the cursor moves only on green). A day whose last run did not run, or
+# could not reach the destination or the platform, is said here.
+OnCalendar=Mon..Fri 22:45 UTC
+# An alarm that catches up still tells the truth.
+Persistent=true
+AccuracySec=1min
+Unit=e2e-routine-watchdog@issues-ingest.service
+
+[Install]
+WantedBy=timers.target
