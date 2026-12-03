@@ -696,7 +696,7 @@
   },
   {
    "area": "1 REST API / endpoints",
-   "residualRisk": 3.6,
+   "residualRisk": 3.8,
    "inherentRisk": 15,
    "probability": 3,
    "impact": 5,
@@ -710,12 +710,12 @@
    "mitigationBulletDerived": 0.77,
    "mitigationOverride": null,
    "testHealth": {
-    "chronicHardFailures": 0,
+    "chronicHardFailures": 3,
     "chronicFlaky": 1,
     "stableSpecs": 63,
-    "penalty": 0.006
+    "penalty": 0.024
    },
-   "mitigation": 0.76,
+   "mitigation": 0.75,
    "checklistBullets": 140,
    "bulletStates": {
     "x": 133,
@@ -1214,9 +1214,9 @@
    }
   }
  ],
- "refreshed": "2026-12-02",
+ "refreshed": "2026-12-03",
  "refreshWindow": {
-  "testHealthSince": "2026-10-18",
+  "testHealthSince": "2026-10-19",
   "days": 45
  }
 }

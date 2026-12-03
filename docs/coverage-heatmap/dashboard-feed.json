@@ -2,9 +2,9 @@
  "schema": "coverage-matrix-feed",
  "version": 1,
  "generated": "2026-09-21",
- "refreshed": "2026-12-02",
+ "refreshed": "2026-12-03",
  "refreshWindow": {
-  "testHealthSince": "2026-10-18",
+  "testHealthSince": "2026-10-19",
   "days": 45
  },
  "previousGeneration": "2026-08-06",
@@ -40,7 +40,7 @@
   "cappedByProduct": 2,
   "bullets": 886,
   "bulletsAutomatedUnwatched": 139,
-  "residualRiskTotal": 94.8
+  "residualRiskTotal": 95
  },
  "areas": [
   {
@@ -837,11 +837,11 @@
    "key": "rest-api",
    "label": "1 REST API / endpoints",
    "rank": 15,
-   "residualRisk": 3.6,
+   "residualRisk": 3.8,
    "inherentRisk": 15,
    "probability": 3,
    "impact": 5,
-   "mitigation": 0.76,
+   "mitigation": 0.75,
    "mitigationBulletDerived": 0.77,
    "mitigationOverride": null,
    "axes": {
@@ -864,10 +864,10 @@
     "stable": 63
    },
    "testHealth": {
-    "chronicHardFailures": 0,
+    "chronicHardFailures": 3,
     "chronicFlaky": 1,
     "stableSpecs": 63,
-    "penalty": 0.006
+    "penalty": 0.024
    },
    "upstreamBugsByYear": {
     "2024": 10,
@@ -881,7 +881,7 @@
     "mitigation": 0.78
    },
    "delta": {
-    "residualRisk": -0.8,
+    "residualRisk": -0.6,
     "rank": -1,
     "direction": "improved"
    },
