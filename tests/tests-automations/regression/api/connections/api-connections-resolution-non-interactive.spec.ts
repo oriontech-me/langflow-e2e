@@ -215,7 +215,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
 
   test(
     "a webhook run resolves the owner's connection only while the opt-in is on, and the instance connection either way",
-    { tag: ["@stable", "@api", "@integrations"] },
+    { tag: ["@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare([
         "POST /api/v1/webhook/{flow_id_or_name}",
@@ -421,7 +421,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
 
   test(
     "an owned connection shadows an instance connection with the same handle, and a refused one never falls back to it",
-    { tag: ["@stable", "@api", "@integrations"] },
+    { tag: ["@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare([
         "POST /api/v1/build/{flow_id}/flow",
@@ -469,7 +469,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
 
   test(
     "a Slack app-level token is refused outside the trigger listener, interactive or not",
-    { tag: ["@stable", "@api", "@integrations"] },
+    { tag: ["@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare([
         "POST /api/v1/connections",
