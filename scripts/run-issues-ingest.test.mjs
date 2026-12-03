@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync, readFileSync, mkdirSync, copyFileSync, existsSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync, copyFileSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "./lib/tmp-dir.mjs";
@@ -37,7 +37,7 @@ const GREEN = "STATUS=green\nREASON=2 issue(s) sent\nMODE=full\nREAD=2\nSENT=2\n
  * env:      extra environment for the wrapper
  * runBusy:  flock on the run lock fails
  */
-function ingest({ secrets = SECRETS, output = GREEN, cursor = null, env = {}, runBusy = false } = {}) {
+function ingest({ secrets = SECRETS, output = GREEN, cursor = null, env = {}, runBusy = false, alarms = null } = {}) {
   const dir = makeTempDir("run-issues-ingest-");
   const repo = join(dir, "repo");
   mkdirSync(join(repo, "ops", "vm", "lib"), { recursive: true });
@@ -72,10 +72,9 @@ function ingest({ secrets = SECRETS, output = GREEN, cursor = null, env = {}, ru
 
   const state = join(dir, "state");
   const rtState = join(state, "issues-ingest");
-  if (cursor !== null) {
-    mkdirSync(rtState, { recursive: true });
-    writeFileSync(join(rtState, "cursor"), cursor);
-  }
+  mkdirSync(rtState, { recursive: true });
+  if (cursor !== null) writeFileSync(join(rtState, "cursor"), cursor);
+  if (alarms !== null) for (const [name, text] of Object.entries(alarms)) writeFileSync(join(rtState, name), text);
   const r = spawnSync("bash", [join(repo, "ops", "vm", "run-issues-ingest.sh")], {
     env: {
       PATH: process.env.PATH,
@@ -95,6 +94,7 @@ function ingest({ secrets = SECRETS, output = GREEN, cursor = null, env = {}, ru
   const lastEnv = join(rtState, "last.env");
   const cursorFile = join(rtState, "cursor");
   return {
+    rtState,
     status: r.status,
     stdout: r.stdout + r.stderr,
     result: existsSync(lastEnv) ? kv(readFileSync(lastEnv, "utf8")) : {},
@@ -233,4 +233,27 @@ test("a bad INGEST_DRY_RUN is refused before anything runs", () => {
   const r = ingest({ env: { INGEST_DRY_RUN: "yes" } });
   assert.equal(r.status, 3);
   assert.equal(r.ingest, null);
+});
+
+const today = () => `alarms-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`;
+
+test("an earlier run's alarm today is carried into a later run's result, and yesterday's is dropped", () => {
+  const r = ingest({ alarms: { [today()]: "14:00Z could not write 2 spec reference(s); see log\n", "alarms-20000101": "old\n" } });
+  assert.equal(r.result.STATUS, "green");
+  assert.equal(r.result.ALARM, "14:00Z could not write 2 spec reference(s); see log");
+  assert.deepEqual(readdirSync(r.rtState).filter((f) => f.startsWith("alarms-")), [today()]);
+});
+
+test("a run's own alarm joins the day's, and a failed later run still carries them", () => {
+  const r = ingest({ alarms: { [today()]: "12:00Z first\n" }, output: `${GREEN}\nALARM=second` });
+  assert.match(r.result.ALARM, /^12:00Z first; \d\d:\d\dZ second$/);
+  const failed = ingest({ alarms: { [today()]: "12:00Z first\n" }, output: "STATUS=failed\nREASON=the destination could not be asked" });
+  assert.equal(failed.result.STATUS, "failed");
+  assert.equal(failed.result.ALARM, "12:00Z first");
+});
+
+test("a dry run neither reads nor writes the day's alarms", () => {
+  const r = ingest({ alarms: { [today()]: "12:00Z first\n" }, env: { INGEST_DRY_RUN: "1" }, output: `${GREEN}\nALARM=dry` });
+  assert.equal(r.result.ALARM, "dry");
+  assert.equal(readFileSync(join(r.rtState, today()), "utf8"), "12:00Z first\n");
 });

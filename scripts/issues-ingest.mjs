@@ -58,6 +58,7 @@ export const BYTE_BUDGET = 1024 * 1024 - 16 * 1024;
 export const CURSOR_OVERLAP_MS = 10 * 60_000;
 /** 200 pages of 100: two orders of magnitude above the destination today. */
 const MAX_PAGES = 200;
+const COMMENT_READERS = 8;
 const TRUNCATED = "\n\n[truncated by the issues-ingest routine: too large for one request]";
 
 class Verdict extends Error {
@@ -168,6 +169,11 @@ async function destinationGet(fetchFn, url, token, timeoutMs) {
   } catch (e) {
     throw new Verdict("failed", `the destination could not be asked (${e.cause?.message || e.message})`);
   }
+  // A 403 or 429 with an exhausted or secondary rate limit is not a refused credential.
+  const remaining = res.headers?.get?.("x-ratelimit-remaining") ?? null;
+  if (res.status === 429 || (res.status === 403 && (remaining === "0" || res.headers?.get?.("retry-after")))) {
+    throw new Verdict("failed", `the destination rate-limited the read (HTTP ${res.status}); the next run reads again`);
+  }
   if (res.status === 401 || res.status === 403) {
     throw new Verdict("failed", `the destination refused the credential (HTTP ${res.status}): see ops/runbooks/destination-unreachable.md`);
   }
@@ -183,20 +189,31 @@ async function destinationGet(fetchFn, url, token, timeoutMs) {
   return { data, link: res.headers?.get?.("link") ?? null };
 }
 
-/** Every issue (no pull request) updated since `since`, or all of them, oldest update first. */
+/**
+ * Every issue (no pull request) updated since `since`, or all of them, newest update
+ * first, each number once.
+ *
+ * Newest first on purpose: an issue updated while the pages are read moves to the front,
+ * so what shifts is the rest of the list moving back, and an already-read issue is read
+ * again (dropped here as a duplicate) rather than one being skipped. The issue that
+ * moved is newer than the cursor this run gives, so the next run reads it. Oldest first
+ * would shift the list forward over a page boundary, skipping an issue older than the
+ * cursor for good, and sending the moved one twice.
+ */
 export async function readIssues({ fetchFn, apiBase, repo, token, since = null, timeoutMs = 30_000 }) {
-  const q = new URLSearchParams({ state: "all", per_page: "100", sort: "updated", direction: "asc" });
+  const q = new URLSearchParams({ state: "all", per_page: "100", sort: "updated", direction: "desc" });
   if (since) q.set("since", since);
   let url = `${apiBase}/repos/${repo}/issues?${q}`;
-  const issues = [];
+  const byNumber = new Map();
   for (let page = 0; url; page += 1) {
     if (page >= MAX_PAGES) throw new Verdict("failed", `more than ${MAX_PAGES} pages of issues in ${repo}: refusing a partial read`);
     const { data, link } = await destinationGet(fetchFn, url, token, timeoutMs);
     if (!Array.isArray(data)) throw new Verdict("failed", `${repo}: the issues endpoint did not answer with a list`);
-    for (const raw of data) if (!raw.pull_request) issues.push(raw);
+    // The first copy is the newest: the list is read newest first.
+    for (const raw of data) if (!raw.pull_request && !byNumber.has(raw.number)) byNumber.set(raw.number, raw);
     url = nextLink(link);
   }
-  return issues;
+  return [...byNumber.values()];
 }
 
 /** The first 100 comment bodies of one issue, in the order GitHub keeps them. */
@@ -278,11 +295,19 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     const readStarted = now;
 
     const raws = await readIssues({ fetchFn: destFetch, apiBase, repo, token, since });
-    const issues = [];
-    for (const raw of raws) {
-      const comments = raw.comments > 0 ? await readComments({ fetchFn: destFetch, apiBase, repo, token, number: raw.number }) : [];
-      issues.push(slimIssue(raw, comments));
-    }
+    // Comments a few issues at a time: the first run reads every issue's, each request
+    // through the proxy's tunnel, and must fit the unit's 30 minutes.
+    const issues = new Array(raws.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < raws.length) {
+        const i = next++;
+        const raw = raws[i];
+        const comments = raw.comments > 0 ? await readComments({ fetchFn: destFetch, apiBase, repo, token, number: raw.number }) : [];
+        issues[i] = slimIssue(raw, comments);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(COMMENT_READERS, raws.length) }, worker));
     out.READ = String(issues.length);
     const { requests, trimmed } = buildRequests(issues, { repo });
     out.REQUESTS = String(requests.length);

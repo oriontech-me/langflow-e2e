@@ -55,11 +55,11 @@ const json = (status, data, headers = {}) => ({
 });
 
 /** A destination with `pages` of issues and `comments` per issue number. */
-function destination({ pages = [[]], comments = {}, status = 200 } = {}) {
+function destination({ pages = [[]], comments = {}, status = 200, headers = {} } = {}) {
   const calls = [];
   const fn = async (url, init) => {
     calls.push({ url, init });
-    if (status !== 200) return json(status, { message: "no" });
+    if (status !== 200) return json(status, { message: "no" }, headers);
     const u = new URL(url);
     const m = u.pathname.match(/\/issues\/(\d+)\/comments$/);
     if (m) return json(200, (comments[m[1]] ?? []).map((body) => ({ body })));
@@ -276,4 +276,37 @@ test("spec references the platform could not write are an alarm on a green run",
   });
   assert.equal(r.out.STATUS, "green");
   assert.match(r.out.ALARM, /could not write 2 spec reference/);
+});
+
+test("issues are read newest update first", async () => {
+  const r = await run({ dest: destination({ pages: [[raw(1)]] }) });
+  const q = new URL(r.dest.calls[0].url).searchParams;
+  assert.deepEqual([q.get("sort"), q.get("direction")], ["updated", "desc"]);
+});
+
+test("an issue read twice across pages (the list shifted mid-read) is sent once, the newest copy", async () => {
+  const dest = destination({ pages: [[raw(5, { title: "newest" }), raw(4)], [raw(4, { title: "older copy" }), raw(3)]] });
+  const r = await run({ dest });
+  assert.equal(r.out.STATUS, "green");
+  assert.equal(r.out.READ, "3");
+  const issues = r.plat.sent.flatMap((x) => x.body.issues);
+  assert.deepEqual(issues.map((i) => i.number), [5, 4, 3]);
+  assert.equal(issues[1].title, "issue 4");
+});
+
+test("comments are read for every issue that has them, in the issues' order", async () => {
+  const pages = [Array.from({ length: 30 }, (_, i) => raw(i + 1, { comments: 1 }))];
+  const comments = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [String(i + 1), [`c${i + 1}`]]));
+  const r = await run({ dest: destination({ pages, comments }) });
+  const issues = r.plat.sent.flatMap((x) => x.body.issues);
+  assert.deepEqual(issues.map((i) => i.number), Array.from({ length: 30 }, (_, i) => i + 1));
+  assert.ok(issues.every((i) => i.comments[0] === `c${i.number}`));
+});
+
+test("a rate-limited read is failed and says so, not a refused credential", async () => {
+  for (const [status, headers] of [[403, { "x-ratelimit-remaining": "0" }], [403, { "retry-after": "60" }], [429, {}]]) {
+    const r = await run({ dest: destination({ status, headers }) });
+    assert.equal(r.out.STATUS, "failed");
+    assert.match(r.out.REASON, /rate-limited/, `${status} ${JSON.stringify(headers)}`);
+  }
 });

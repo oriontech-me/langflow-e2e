@@ -71,6 +71,19 @@ main() {
   exec 9>> "$RT_STATE/run.lock" || routine_end failed "cannot open $RT_STATE/run.lock"
   flock -n 9 || routine_end skipped "another run of this routine is going, in $RT_STATE"
 
+  # The day's alarms, carried into every later run's result: the watchdog reads only the
+  # day's last run, and a green run with an ALARM moves the cursor, so its issues are not
+  # sent again and nothing else would say it. A dry run neither reads nor adds to them.
+  local alarm_file="" day f
+  if [ "$dry" = "0" ]; then
+    day="$(date -u +%Y%m%d)"
+    alarm_file="$RT_STATE/alarms-$day"
+    for f in "$RT_STATE"/alarms-*; do
+      [ -e "$f" ] && [ "$f" != "$alarm_file" ] && rm -f "$f"
+    done
+    ingest_alarm_set "$alarm_file"
+  fi
+
   routine_wait_daily "${INGEST_WAIT_BUDGET_S:-900}"
   command -v node > /dev/null 2>&1 || routine_end failed "node is not on PATH"
 
@@ -132,7 +145,14 @@ main() {
     *) routine_end failed "the ingest gave no verdict (exit $rc): $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ' | cut -c1-300)" ;;
   esac
   alarm="$(ingest_field ALARM "$out")"
-  [ -z "$alarm" ] || routine_set ALARM "$alarm"
+  if [ -n "$alarm" ]; then
+    if [ -n "$alarm_file" ]; then
+      printf '%s %s\n' "$(date -u +%H:%MZ)" "$alarm" >> "$alarm_file" || true
+      ingest_alarm_set "$alarm_file"
+    else
+      routine_set ALARM "$alarm"
+    fi
+  fi
   new_cursor="$(ingest_field CURSOR "$out")"
   if [ "$status" = "green" ] && [ "$dry" = "0" ]; then
     if [ -n "$new_cursor" ]; then
@@ -178,6 +198,12 @@ ingest_secret() {
   tr -d '\r' < "${E2E_ROUTINE_SECRETS:-/root/.e2e-secrets}" 2> /dev/null \
     | sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1=//p" | tail -n 1 \
     | sed "s/[[:space:]]*$//; s/^[\"']//; s/[\"']$//"
+}
+
+# The day's alarms as the result's ALARM, one line each joined by "; ". Nothing when none.
+ingest_alarm_set() {
+  [ -s "$1" ] || return 0
+  routine_set ALARM "$(awk 'NR > 1 { printf "; " } { printf "%s", $0 }' "$1")"
 }
 
 # One KEY=VALUE of the ingest's output, the last one.

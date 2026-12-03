@@ -446,9 +446,16 @@ exceeds the budget loses comments, then body, and is counted in `TRIMMED`. Red m
 platform refused a request as invalid (what this routine sends breaks the endpoint's
 contract) and opens the routine's issue; a destination or platform that cannot be reached,
 or refuses a credential, is a failed run, said by the watchdog after the day's last slot.
-An `ALARM` reports spec references the platform could not store. `INGEST_DRY_RUN=1` reads
-and builds the requests, sends nothing and keeps the cursor; `INGEST_FULL=1` ignores the
-cursor once.
+An `ALARM` reports spec references the platform could not store; since the watchdog reads
+only the day's last run, every run carries the day's earlier alarms into its own result.
+Issues are read newest update first, so one edited mid-read is read again by the next run
+instead of another being skipped. Limits: a comment edit does not change an issue's
+`updated_at`, so it reaches the platform only with the issue's next update (or
+`INGEST_FULL=1`); a persistent red is posted on every slot, up to six times a day; a manual
+run writes the routine's result like a scheduled one. Before enabling the timer, time a
+full read with `INGEST_DRY_RUN=1 INGEST_FULL=1`: it must fit the unit's 30 minutes, or no
+cursor is ever written. `INGEST_DRY_RUN=1` reads and builds the requests, sends nothing
+and keeps the cursor; `INGEST_FULL=1` ignores the cursor once.
 
 Installing one routine, e.g. `migration` (each routine's units ship with the routine itself):
 
