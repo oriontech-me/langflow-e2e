@@ -243,15 +243,20 @@ most 7 days, so this is a weekly chore, not a fix, and the App above stays the l
 credential: the day it exists, install it and delete the two token lines and the opt-in
 below.
 
-**Use a fine-grained token scoped to the destination repository alone**, with Contents,
-Issues and Workflows set to write (Workflows, or a mirror push of a commit touching
-`.github/workflows/` is refused). The scope is the whole of the protection here: while
-this step holds, the shadow and on-demand units, which run a branch's code as root, can
-read `/root/.e2e-secrets` and ask git's helper, and the key's `InaccessiblePaths=` does
-nothing for a token. A classic `repo` token would hand them every repository its owner
-can write to. If the destination does not offer fine-grained tokens, or the organisation
-has not approved one, stop and take it to the team lead rather than reach for a classic
-token.
+**Use a classic token with the `repo` and `workflow` scopes and a 7-day expiry.** Decided
+on 2026-12-03: a fine-grained token may need an organisation owner's approval at every
+rotation, and a weekly chore that waits on someone else's answer is one that lapses.
+`workflow` is not optional: without it a mirror push of a commit touching
+`.github/workflows/` is refused. Check both scopes before installing it (the
+`X-OAuth-Scopes` header of any authenticated API call lists them).
+
+The cost was accepted with the decision, and is the reason the App stays the goal: a
+classic `repo` token can write to every repository its owner can write to, not only the
+destination. While this step holds, the shadow and on-demand units, which run a branch's
+code as root, can read `/root/.e2e-secrets` and ask git's helper, and the key's
+`InaccessiblePaths=` does nothing for a token. The mitigation short of the App is a
+service account with access to the destination repository alone, holding the same
+classic token.
 
 The token reaches git only through `DESTINATION_STATIC_TOKEN=1`: without it the helper
 keeps a personal token out of git, and with any App variable present the App wins, a
