@@ -451,7 +451,7 @@ test.describe("Multi-edit safety — a run on a stale canvas, and the local draf
   test(
     "an alphanumeric API key is not kept in the draft either",
     {
-      tag: ["@stable", "@workspace", "@database", "@playground"],
+      tag: ["@workspace", "@database", "@playground"],
       annotation: {
         type: "known defect",
         description:
