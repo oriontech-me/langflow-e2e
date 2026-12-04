@@ -60,7 +60,10 @@ const MCP_JSON_CONFIG = JSON.stringify({
 });
 
 const PROVIDER = "google" as const;
-const ECHO_PAYLOAD = "hello mcp";
+// Not "hello mcp" (#2617): Google's content filter ended Gemini's answer at
+// "Echo: hello m" with finish_reason PROHIBITED_CONTENT on 3 of 60 direct API
+// calls, and on 0 of 60 with this payload. See the spec doc's "Provider content filter".
+const ECHO_PAYLOAD = "hello world";
 
 let createdFlowId: string | undefined;
 
