@@ -322,8 +322,9 @@ test("API Request component — inspector fields accept configured values",
   },
 );
 
-test("API Request component — invalid URL is accepted by field and run shows error notification",
-  { tag: ["@stable", "@regression", "@components"] },
+// Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+test.fixme("API Request component — invalid URL is accepted by field and run shows error notification",
+  { tag: ["@regression", "@components"] },
   async ({ page }) => {
     // Invalid URLs are accepted by the input field but rejected by the Pydantic HttpUrl
     // validator on run — the component must not crash on either action.

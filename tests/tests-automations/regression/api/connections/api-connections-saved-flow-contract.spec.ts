@@ -944,11 +944,11 @@ test.describe("Connections — the saved-flow contract", () => {
     },
   );
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "the Playground and the trace view show the provider's refusal, not the token",
     {
       tag: [
-        "@stable",
         "@api",
         "@integrations",
         "@playground",

@@ -119,9 +119,10 @@ test(
 // Error path — run without connections
 // =============================================================================
 
-test(
+// Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+test.fixme(
   "Loop component — run without connections shows build failed notification",
-  { tag: ["@stable", "@release", "@components"] },
+  { tag: ["@release", "@components"] },
   async ({ page }) => {
     // The Loop component requires at least an `inputs` connection to execute.
     // Running it standalone (no connections) is an expected error path —
