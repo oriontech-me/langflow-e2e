@@ -1,0 +1,16 @@
+[Unit]
+Description=Schedule for the E2E issues-ingest routine, weekdays every two hours 12:00-22:00 UTC
+
+[Timer]
+# Business hours in Brasilia (09:00-19:00), after the daily and its routines. Every two
+# hours keeps the platform's SLA screen at most two hours behind the destination; each
+# run sends only what changed since the last green one.
+OnCalendar=Mon..Fri 12,14,16,18,20,22:00 UTC
+# A routine that catches up gives a result for a time it did not observe; the next slot
+# sends what was missed anyway.
+Persistent=false
+AccuracySec=1min
+Unit=e2e-routine-issues-ingest.service
+
+[Install]
+WantedBy=timers.target

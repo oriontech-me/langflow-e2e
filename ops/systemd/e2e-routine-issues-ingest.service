@@ -1,0 +1,20 @@
+[Unit]
+# The issues-ingest routine (#2614): send the destination's issues to the QA platform's
+# ingestion endpoint, for its SLA screen. See ops/vm/run-issues-ingest.sh; the shape
+# every routine shares is ops/vm/lib/routine.sh.
+Description=E2E issues-ingest routine: send the destination's issues to the QA platform (VM lane)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# systemd sets no HOME for a system service (#1715).
+Environment=HOME=/root
+ExecStart=/root/e2e-qa/ops/vm/run-issues-ingest.sh
+# 2 = skipped, 4 = blocked: said by the watchdog, and not a broken unit. This routine
+# never ends blocked; 4 is declared because every routine's unit reads the same
+# (scripts/ops-units.test.mjs).
+SuccessExitStatus=2 4
+# Up to 15 min waiting for the daily lane, then a few dozen requests at most.
+TimeoutStartSec=30min
+TimeoutStopSec=1min
