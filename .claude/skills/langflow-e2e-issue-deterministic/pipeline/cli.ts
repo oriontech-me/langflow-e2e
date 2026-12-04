@@ -21,9 +21,9 @@ import {
   checkSpecDoc, checkQaDiff, checkForceFailCoverage, checkNoMutationMarkers,
   checkPrReadiness, checkQuarantineLifted, checkDebugEvidence, checkBranchPurity,
   checkCiVerdict, symptomsOwnedElsewhere, checkFinalGreenCoverage, finalGreenTargets,
-  resolveClassification, checkRegressionLedger, LEDGER_FILE,
+  resolveClassification, checkRegressionLedger, ledgerTicket, LEDGER_FILE,
 } from './gates.ts'
-import type { UpstreamFixRecord } from './gates.ts'
+import type { HandoffRecord, UpstreamFixRecord } from './gates.ts'
 import { summarizeRunArtifact } from './artifacts.ts'
 import { instructionFor } from './instructions.ts'
 
@@ -548,6 +548,11 @@ async function gateFor(s: PipelineState, step: Phase, evidence: Record<string, u
     } else {
       try {
         const { body, commentUrls } = ghPrView(evidence.prUrl)
+        // The hand-off (#2619) is read from THIS call first and from DEBUG second,
+        // like upstreamTicket below: the Jira card and the follow-up issue usually
+        // exist only after the user's DEBUG decision, when that step is closed.
+        const handoff = (evidence as { handoff?: HandoffRecord }).handoff
+          ?? (s.steps?.DEBUG?.evidence as { handoff?: HandoffRecord } | undefined)?.handoff
         problems.push(...checkPrReadiness({
           branch: gitCurrentBranch(), prBody: body, issue: s.issue,
           isWave: s.issueData?.milestone != null,
@@ -555,12 +560,14 @@ async function gateFor(s: PipelineState, step: Phase, evidence: Record<string, u
           // A product verdict inverts the closing requirement: the issue has to
           // outlive its own fix PR (#1759 — see checkPrReadiness) — unless DEBUG
           // recorded the upstream fix as landed AND re-validated on the image the
-          // scheduled lanes pull, which is the condition that refusal has always
-          // named and never checked (#1807).
+          // scheduled lanes pull (#1807), or the defect was handed off (#2619).
           verdict: (s.steps?.DEBUG?.evidence as { verdict?: string } | undefined)?.verdict,
           upstreamFixValidated: (
             s.steps?.DEBUG?.evidence as { upstreamFixValidated?: UpstreamFixRecord } | undefined
           )?.upstreamFixValidated,
+          // Or the hand-off (#2619): the defect reported on Jira and a follow-up
+          // issue owning the restore, which ends the owner's part of the work.
+          handoff,
         }))
         // `evidence` is the payload being recorded by THIS call; `rec.evidence`
         // is what a previous attempt left behind. Reading the stale one meant a
@@ -575,11 +582,17 @@ async function gateFor(s: PipelineState, step: Phase, evidence: Record<string, u
         // is read from THIS call first and from DEBUG second, because it is
         // usually filed after the user's DEBUG decision and that step is closed
         // by then — rewinding a completed phase to declare it is not an option.
+        // A hand-off's Jira key is the filed ticket, so it stands in when none was
+        // declared, and must agree with one that was (#2619).
+        const ledger = ledgerTicket(
+          evidence.upstreamTicket
+            ?? (s.steps?.DEBUG?.evidence as { upstreamTicket?: unknown } | undefined)?.upstreamTicket,
+          handoff)
+        if (ledger.problem !== undefined) problems.push(ledger.problem)
         problems.push(...checkRegressionLedger({
           verdict: (s.steps?.DEBUG?.evidence as { verdict?: string } | undefined)?.verdict,
           issue: s.issue,
-          upstreamTicket: evidence.upstreamTicket
-            ?? (s.steps?.DEBUG?.evidence as { upstreamTicket?: unknown } | undefined)?.upstreamTicket,
+          upstreamTicket: ledger.ticket,
           ledger: readRepoFile(LEDGER_FILE),
         }))
         // A symptom another issue owns must be visible to the reviewer, or the

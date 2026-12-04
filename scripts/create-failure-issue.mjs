@@ -624,7 +624,8 @@ export function renderIssue({
         "",
         "**Triage as a possible upstream fix, not as a regression**: confirm the declared bug",
         "is fixed on this version, then turn the `test.fail()` into a passing assertion in the",
-        "test's dedicated issue — which is also where a removed `@stable` is restored.",
+        "open issue that owns the declaration — the one it cites, or that issue's follow-up after a",
+        "hand-off (#2619) — which is also where a removed `@stable` is restored.",
         "",
       ]
     : [];

@@ -206,8 +206,8 @@ A checkbox list of concrete acceptance criteria. Format:
 
 - [ ] Root cause confirmed per spec (product regression vs. test/wait-strategy vs. environment) with evidence on the current nightly.
 - [ ] Each spec passes reliably (multiple clean `--retries=0` runs), fixing waits/flow as needed.
-- [ ] **Quarantine lifted** in the fix PR — remove `test.fixme` **and** restore `@stable` (both were applied at triage as prevention for recurrent flakes; hard failures had only `@stable` auto-removed, or were quarantined manually on a guard-tripped day judged non-environmental). Re-validate per `CONTRIBUTING.md` before lifting. *(Nothing to lift only where nothing was quarantined — e.g. a hard failure on a guard-tripped day whose verdict was environmental, which keeps its tag until it reproduces on a clean daily.)*
-- [ ] If the root cause is a **product (Langflow) regression**: recorded as such here, and this issue stays **open** until the upstream fix lands in `langflowai/langflow-nightly:latest` (or the `release-1.x.x` branch), is re-validated there, and `@stable` is restored — not on a test-side mute.
+- [ ] **Quarantine lifted** in the fix PR — remove `test.fixme` **and** restore `@stable` (both were applied at triage as prevention for recurrent flakes; hard failures had only `@stable` auto-removed, or were quarantined manually on a guard-tripped day judged non-environmental). Re-validate per `CONTRIBUTING.md` before lifting. *(Nothing to lift only where nothing was quarantined — e.g. a hard failure on a guard-tripped day whose verdict was environmental, which keeps its tag until it reproduces on a clean daily. When the issue closes on a hand-off, its PR replaces `test.fixme` with `test.fail()` citing the follow-up, and the follow-up removes `test.fail()` and restores `@stable`.)*
+- [ ] If the fix depends on someone outside the team (#2619): handed to the right owner, and this issue closes then — a **Langflow regression** reported on Jira, with the card **key** (`LE-NNNN`, the key only: this repository is public) in the closing comment; an exhausted provider key or another account-level blocker reported to Orion leadership — no amounts or credentials — and a **follow-up issue** opened (`follow-up` + area label, never `daily-failure`/`bug`/`flaky`/`migration-*`, naming each test as backticked `spec:line`) that restores the test once the fix reaches the release branch. The closing comment links the follow-up, never quotes the title or contents of the card, and every citation of this issue (the `test.fail()` reason, the `## Tags` of the spec doc, the checklist bullet) moves to the follow-up. Never closed on a test-side mute.
 ```
 
 Rules:
@@ -311,7 +311,7 @@ test.fixme("... title ...", { tag: ["@components"] }, async ({ page }) => { ... 
 
 **Why both — `@stable` removal alone is incomplete.** Removing `@stable` only stops the **daily** (`daily-stable.yml` runs `@stable` only). The test keeps running — and going red — in every other context: the `pr-validation.yml` **impacted-specs gate** (selects specs by *file diff*, not by tag, so any PR touching the file runs the broken test), `test:features`, and manual full runs. This is why a `@stable`-removal-only quarantine PR itself goes red on the impacted-specs gate (#871, seen on PR #870, merged red). `test.fixme` skips the test in **all** contexts, so the quarantine PR merges green and the noise stops everywhere.
 
-**Restoration** (the dedicated issue's deliverable) is the exact inverse, in one PR after the fix: remove `test.fixme`, restore `@stable`, re-validate per `CONTRIBUTING.md`.
+**Restoration** (the dedicated issue's deliverable) is the exact inverse, in one PR after the fix: remove `test.fixme`, restore `@stable`, re-validate per `CONTRIBUTING.md`. When the issue closes on a hand-off instead (#2619), its PR swaps `test.fixme` for `test.fail()` citing the follow-up, and the follow-up does the restoration once the fix reaches the release branch.
 
 **Scope:** quarantine is for **recurrent flakes** removed manually at triage. Hard failures are auto-removed by the workflow (tag only, committed straight to `main` — no PR gate, so no red-PR problem); a hard-failure test that also needs `test.fixme` gets it when its dedicated `fix` issue is worked.
 
@@ -333,7 +333,7 @@ This test is confirmed recurrent (failed on dailies 2026-07-08, 2026-07-09, 2026
 
 - `tests/tests-automations/regression/core-functionality/playground/playground-input-text-prefill.spec.ts` (test at line 97)
 
-Lifting the quarantine after the fix (remove `test.fixme` + restore `@stable`) is a deliverable of this issue.
+Lifting the quarantine after the fix (remove `test.fixme` + restore `@stable`) is a deliverable of this issue, or of its follow-up when the issue closes on a hand-off (#2619).
 ```
 
 Rules:

@@ -195,7 +195,7 @@ const RESTORE_STABLE_RE = /restore\s+`?@stable|@stable\b[^.\n]{0,40}\brestor/i
  *
  * `verdict` is the DEBUG verdict, and `langflow-regression` exempts the `@stable`
  * half — never the `test.fixme` half (#1759). The dedicated-issue template
- * carries two deliverables that contradict each other under a product verdict:
+ * carried two deliverables that contradicted each other under a product verdict:
  * *"remove `test.fixme` and restore `@stable`"* and *"if the root cause is a
  * product (Langflow) regression … `@stable` is restored — not on a test-side
  * mute"*. The second is a condition on the first, and this gate read only the
@@ -208,6 +208,11 @@ const RESTORE_STABLE_RE = /restore\s+`?@stable|@stable\b[^.\n]{0,40}\brestor/i
  * report is the only thing saying it is still there. Exempting the whole gate
  * would let a product verdict ship a permanently muted test — worse than the
  * hole this gate was added to close.
+ *
+ * Since #2619 the template states it directly: a regression issue closes on the
+ * hand-off, its PR swaps `test.fixme` for `test.fail()` citing the follow-up, and
+ * the follow-up restores `@stable` when the fix reaches the release branch. This
+ * gate enforces the first half of that unchanged.
  */
 export function checkQuarantineLifted(
   issueBody: string,
@@ -429,14 +434,19 @@ export function checkCiVerdict(
 /**
  * `verdict` inverts the closing requirement for a `langflow-regression` (#1759).
  *
- * The dedicated-issue deliverable is explicit: *"this issue stays **open** until
- * the upstream fix lands in `langflowai/langflow-nightly:latest`, is re-validated
- * there, and `@stable` is restored"*. `Closes #NNN` closes it at merge and drops
+ * Until #2619 the dedicated-issue deliverable said the issue stayed open until the
+ * upstream fix landed in the nightly, was re-validated there, and `@stable` was
+ * restored. `Closes #NNN` with nothing else on record closes it at merge and drops
  * the tracking of an upstream ticket that is still open — so under that verdict a
  * NON-closing reference is required and `Closes` is itself the defect. Accepting
  * both would let the wrong one through in silence, which is the outcome that
  * matters here. The house already writes it this way by hand: PR #1761,
  * *"Tracked by #1759 — this PR does not fix it, and does not close that issue."*
+ *
+ * #2619 changed the deliverable: the issue closes once the defect is reported on
+ * Jira and a follow-up issue owns restoring the test (see HandoffRecord). The
+ * inversion still holds for a PR that records neither the hand-off nor a
+ * validated upstream fix, because then nothing tracks the defect once it closes.
  */
 export const NON_CLOSING_REF_RE = (issue: number) =>
   new RegExp(`(?:Refs|Tracked by|Part of|Relates to)\\s+#${issue}\\b`, 'i')
@@ -472,14 +482,110 @@ const filled = (v: unknown): boolean => typeof v === 'string' && v.trim() !== ''
  * lift has to cost real evidence or it degrades into a flag an author sets to
  * get past the gate.
  */
-export function upstreamFixIsValidated(r: UpstreamFixRecord | undefined): boolean {
-  return r !== undefined && filled(r.image) && filled(r.howVerified)
+export function upstreamFixIsValidated(r: UpstreamFixRecord | null | undefined): boolean {
+  return r != null && typeof r === 'object' && filled(r.image) && filled(r.howVerified)
+}
+
+/**
+ * The hand-off that lets a `langflow-regression` issue close before the upstream
+ * fix lands (#2619).
+ *
+ * The rule, agreed with the QA lead: an issue closes when the work that depends
+ * on its owner is done. A Langflow regression is fixed by Langflow's engineers,
+ * so the owner's part ends when the defect is reported on Jira. What is left --
+ * restoring the test once the fix reaches the release branch -- moves to a
+ * follow-up issue, which carries neither `daily-failure` nor `bug`, so the time
+ * the upstream fix takes is not counted against whoever owns the original.
+ *
+ * Both halves are required, for the same reason as UpstreamFixRecord: a key with
+ * no follow-up drops the restore on the floor, and a follow-up with no key is a
+ * hand-off nobody received.
+ */
+export interface HandoffRecord {
+  /** The Jira card the defect was reported on, e.g. `LE-3571`. The key only: this repository is public. */
+  jiraKey?: unknown
+  /** The follow-up issue that restores the test: `2620`, `#2620` or `Langflow/e2e-qa#41`. */
+  followUpIssue?: unknown
+}
+
+/**
+ * A Langflow Jira key, `LE-` and a number, nothing around it. Only the LE
+ * project: it is where Langflow defects are filed, and the only one
+ * `normalizeUpstreamTicket` (and so the REGRESSIONS.md gate) recognises, so a key
+ * from any other project would pass here and then fail the ledger.
+ */
+export const JIRA_KEY_RE = /^LE-[1-9]\d*$/
+
+/**
+ * The follow-up as `{ number, destination }`, or null when it is not a usable
+ * issue reference. A bare number or `#N` is this repository's; `Langflow/e2e-qa#N`
+ * is the destination's, where new issues are born from the Etapa 4 cut-over on.
+ */
+function parseFollowUp(v: unknown): { number: number; destination: boolean } | null {
+  if (typeof v === 'number') return Number.isInteger(v) && v > 0 ? { number: v, destination: false } : null
+  if (typeof v !== 'string') return null
+  const m = /^(Langflow\/e2e-qa)?#?([1-9]\d*)$/.exec(v.trim())
+  return m ? { number: Number(m[2]), destination: m[1] !== undefined } : null
+}
+
+/**
+ * What is wrong with a hand-off record, half by half, or `[]` when it is complete:
+ * a well-formed Jira key AND a follow-up issue that is not the issue being closed
+ * (closing an issue in favour of itself tracks nothing). `undefined` is "no
+ * record" and returns one problem, so callers that only ask "is it recorded?"
+ * can use handoffIsRecorded.
+ */
+export function handoffProblems(r: HandoffRecord | null | undefined, issue: number): string[] {
+  if (r == null || typeof r !== 'object') return ['no handoff recorded']
+  const problems: string[] = []
+  const key = typeof r.jiraKey === 'string' ? r.jiraKey.trim() : ''
+  if (!JIRA_KEY_RE.test(key)) {
+    problems.push(`handoff.jiraKey ${JSON.stringify(r.jiraKey)} is not a Jira key — write the key alone, e.g. "LE-3571" (no URL, no title)`)
+  }
+  const followUp = parseFollowUp(r.followUpIssue)
+  if (followUp === null) {
+    problems.push(`handoff.followUpIssue ${JSON.stringify(r.followUpIssue)} is not an issue reference — write 2620, "#2620" or "Langflow/e2e-qa#41"`)
+  } else if (!followUp.destination && followUp.number === issue) {
+    problems.push(`handoff.followUpIssue names #${issue} itself — the follow-up is a new issue`)
+  }
+  return problems
+}
+
+/** True only when the hand-off is on record in full (see handoffProblems). */
+export function handoffIsRecorded(r: HandoffRecord | null | undefined, issue: number): boolean {
+  return handoffProblems(r, issue).length === 0
+}
+
+/**
+ * The ticket the REGRESSIONS.md gate checks against. A hand-off's Jira key IS
+ * the filed ticket, so it stands in when no `upstreamTicket` was declared:
+ * otherwise a hand-off that names `LE-3571` could pass the ledger on a
+ * `## Candidates` entry ("not filed yet") and the evidence would say both. When
+ * both are declared and both are Jira keys, they must be the same card.
+ */
+export function ledgerTicket(
+  upstreamTicket: unknown, handoff: HandoffRecord | null | undefined,
+): { ticket?: unknown; problem?: string } {
+  const key = handoff != null && typeof handoff === 'object' && typeof handoff.jiraKey === 'string'
+    ? handoff.jiraKey.trim() : ''
+  const handedOff = JIRA_KEY_RE.test(key)
+  if (upstreamTicket === undefined || upstreamTicket === null) {
+    return handedOff ? { ticket: key } : {}
+  }
+  if (handedOff) {
+    const { ref } = normalizeUpstreamTicket(upstreamTicket)
+    if (ref?.kind === 'jira' && ref.id !== key) {
+      return { problem: `evidence.upstreamTicket ${ref.id} and handoff.jiraKey ${key} name different Jira cards — the hand-off is to the card the ledger row cites` }
+    }
+  }
+  return { ticket: upstreamTicket }
 }
 
 export function checkPrReadiness(e: {
   branch: string; prBody: string; issue: number; isWave: boolean; labels: string[]
   verdict?: string
   upstreamFixValidated?: UpstreamFixRecord
+  handoff?: HandoffRecord
 }): string[] {
   const problems: string[] = []
   if (!BRANCH_RE.test(e.branch)) {
@@ -491,13 +597,18 @@ export function checkPrReadiness(e: {
     // at that point every clause of the issue's own deliverable is met, so
     // closing is allowed — but never REQUIRED, since waiting for a green
     // scheduled run first is a legitimate call the gate should not overrule.
-    if (closes && !upstreamFixIsValidated(e.upstreamFixValidated)) {
+    // A recorded hand-off lifts it too (#2619): the defect is on Jira and a
+    // follow-up owns the restore, so the owner's part is done.
+    if (closes && !upstreamFixIsValidated(e.upstreamFixValidated) && !handoffIsRecorded(e.handoff, e.issue)) {
+      const halves = e.handoff == null ? [] : handoffProblems(e.handoff, e.issue)
       problems.push(
-        `PR body says "Closes #${e.issue}", but a langflow-regression issue must `
-        + `stay open until the upstream fix lands and is re-validated — reference it `
-        + `without closing it ("Refs #${e.issue}" / "Tracked by #${e.issue}"), or `
-        + `record the validated fix in DEBUG evidence as `
-        + `upstreamFixValidated: {image, howVerified}`,
+        `PR body says "Closes #${e.issue}", but a langflow-regression issue closes only `
+        + `once the defect is handed off or the upstream fix is validated — record the `
+        + `hand-off as handoff: {jiraKey, followUpIssue} (the Jira card key, and the `
+        + `follow-up issue that restores the test) in this PR step's evidence or DEBUG's, `
+        + `or the validated fix as upstreamFixValidated: {image, howVerified}; otherwise `
+        + `reference it without closing it ("Refs #${e.issue}" / "Tracked by #${e.issue}")`
+        + (halves.length > 0 ? `. The handoff on record is incomplete: ${halves.join('; ')}` : ''),
       )
     } else if (!closes && !NON_CLOSING_REF_RE(e.issue).test(e.prBody)) {
       problems.push(

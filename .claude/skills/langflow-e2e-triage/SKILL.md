@@ -63,7 +63,7 @@ Talk to the user in **Portuguese (PT-BR)**; produce every GitHub artifact
   guard day never suspends the quarantine of a recurrent flake.
   The skill **never restores** either edit and never touches test *logic*, spec
   docs, or `QA-CHECKLIST.md` — un-`fixme` + restore-`@stable` is the dedicated
-  issue's deliverable.
+  issue's deliverable (or its follow-up's, after a hand-off, #2619).
 - **The triage does not close until the tags are gone.** The umbrella is closed
   only after every criterion-required removal is **verified done** (tag absent
   on `main` / its removal PR open and linked). If a removal was not authorized
@@ -243,13 +243,16 @@ variant** of the test **passed again**, never as a failure recurring.
   branch is not yet a fix in the image — check the tag or wheel of the version
   the run resolved (`run.langflow_image`, the row's `langflow_version`).
 
-**Owner: the issue the `test.fail()` cites**, never this triage. Each candidate
-is a Phase 6 row of Kind `declared-fix`:
+**Owner: the issue the `test.fail()` cites**, never this triage. After a
+hand-off (#2619) that is the follow-up issue: the hand-off PR re-points the
+declaration to it. Each candidate is a Phase 6 row of Kind `declared-fix`:
 
 - **enrich** the cited issue with the pass dates and the evidence gathered for
   the two conditions above;
 - or **create** one only when the declaration cites none, or the cited issue is
-  closed. Say that it is about a possible fix, not a failure.
+  closed. A closed cited issue may have a follow-up: look for an open
+  `follow-up` issue naming the spec before creating, and enrich it instead. Say
+  that it is about a possible fix, not a failure.
 
 **Set aside the partial passes too (#2217).** `declared_partial_passes[]` holds
 the tests declared failing whose body passed on **some** attempts and failed as
@@ -261,7 +264,8 @@ day** either — the retry reproduced the bug — so `passes.count` does not app
 cite `partial_passes` (days its body passed on some attempts) and `full_passes`
 (days it passed outright). Same owner as a declared-fix candidate, the issue the
 `test.fail()` cites: a Phase 6 row of Kind `declared-partial`, **enrich** with the
-dates (or **create** only when it cites none, or the cited issue is closed).
+dates (or **create** only when it cites none, or the cited issue is closed and
+no open follow-up names the spec).
 **Never quarantine it** as a recurrent flake on this evidence; whether the
 declaration needs a deterministic reproduction is that issue's call. Rows written
 before #2217 carry the expected failure's message instead and still land in
@@ -361,7 +365,7 @@ mechanism*). But it is a code change: **record the exact spec path + line here**
 and carry it into the plan (Phase 6) as its own row; it is executed only in
 Phase 7, behind its **own authorization** with the diff shown (never restore it
 here). The dedicated issue then carries **un-`fixme` + restore `@stable`** as an
-explicit deliverable.
+explicit deliverable (its follow-up does, when the issue closes on a hand-off).
 
 ### Phase 5 — SKIPS
 

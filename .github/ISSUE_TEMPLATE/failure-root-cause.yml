@@ -117,14 +117,15 @@ body:
     attributes:
       label: Deliverables (Done when)
       description: >
-        A product regression closes only when the product is fixed where the suite runs —
-        never on a test-side mute. Lifting a quarantine is always a deliverable when one
-        was applied at triage.
+        An issue closes when the work that depends on its owner is done (#2619). A product
+        regression closes when it is reported on Jira and a follow-up issue owns restoring
+        the test, never on a test-side mute. Lifting a quarantine is always a deliverable
+        when one was applied at triage, of this issue or of its follow-up.
       value: |
         - [ ] Root cause confirmed per spec (product regression vs. test/wait-strategy vs. environment), with evidence on the current nightly.
         - [ ] Each spec passes reliably (multiple clean `--retries=0` runs).
-        - [ ] **Quarantine lifted** in the fix PR — remove `test.fixme` **and** restore `@stable`, re-validated per `CONTRIBUTING.md`. *(Nothing to lift if nothing was quarantined.)*
-        - [ ] If the verdict is a **product (Langflow) regression**: recorded here, and this issue stays **open** until the upstream fix lands in `langflowai/langflow-nightly:latest` (or the `release-1.x.x` branch) and is re-validated there.
+        - [ ] **Quarantine lifted** in the fix PR — remove `test.fixme` **and** restore `@stable`, re-validated per `CONTRIBUTING.md`. *(Nothing to lift if nothing was quarantined. When the issue closes on a hand-off, its PR replaces `test.fixme` with `test.fail()` citing the follow-up, and the follow-up removes `test.fail()` and restores `@stable`.)*
+        - [ ] If the fix depends on someone outside the team (#2619): handed to the right owner, and this issue closes then — a **Langflow regression** reported on Jira, with the card **key** (`LE-NNNN`, the key only: this repository is public) in the closing comment; an exhausted provider key or another account-level blocker reported to Orion leadership, no amounts or credentials — and a **follow-up issue** opened (`follow-up` + area label, never `daily-failure`/`bug`/`flaky`/`migration-*`, naming each test as backticked `spec:line`) that restores the test once the fix reaches the release branch. The closing comment links the follow-up, never quotes the title or contents of the card, and every citation of this issue moves to the follow-up.
         - [ ] `REGRESSIONS.md` row added — required once the verdict is `langflow-regression`, adversarially validated, and an upstream ticket (`LE-####` / `langflow-ai/langflow#N`) exists.
     validations:
       required: true

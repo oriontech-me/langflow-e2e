@@ -135,10 +135,12 @@ rate of a flake on the unmodified spec (it refuses a dirty spec file).
   quarantined a test, VALIDATE fails while a `test.fixme` survives in a touched
   spec — and, when the issue asks for the tag back, while a quarantined title
   lacks `@stable`.
-- **A `langflow-regression` issue outlives its fix PR — until the upstream fix
-  actually lands, and that is now CHECKED rather than assumed.** The PR gate
-  refuses `Closes #NNN` under that verdict and requires a non-closing reference,
-  because the issue tracks a live upstream defect. The condition that lifts the
+- **A `langflow-regression` issue never closes with nothing tracking the defect.**
+  Until #2619 it outlived its fix PR until the upstream fix actually landed, and
+  that is CHECKED rather than assumed. With neither a validated fix nor a
+  hand-off (next bullet) on record, the PR gate refuses `Closes #NNN` under that
+  verdict and requires a non-closing reference, because the issue tracks a live
+  upstream defect. The condition that lifts the
   refusal was written into its own message from the first version — *"must stay
   open until the upstream fix lands and is re-validated"* — and was never read,
   i.e. treated as permanently false; #1807 was the first issue to satisfy it and
@@ -153,6 +155,21 @@ rate of a flake on the unmodified spec (it refuses a dirty spec file).
   (for #1807, the toggle that had produced 0/10 giving 10/10 on the new image,
   plus the ordering invert — the write absorbing the injected delay instead of
   the read-back).
+- **The usual way out is now the hand-off (#2619).** An issue closes when the
+  work that depends on its owner is done, and for a Langflow regression that is
+  reporting it on Jira. The PR step's evidence (or DEBUG's, when both already
+  existed then) may carry `handoff: {jiraKey, followUpIssue}` — the card's key (`LE-NNNN`, the key only: the repository is
+  public) and the follow-up issue that restores the test once the fix reaches
+  the release branch — and `Closes` is then accepted. Both are required, the key
+  must be a bare Jira key, and the follow-up cannot be the issue itself. The
+  follow-up carries `follow-up` + the area label, never `daily-failure`/`bug`/
+  `flaky`/`migration-*`, and names the affected tests as backticked `spec:line`
+  so the `@stable` ownership guard still finds an open owner. The key stands in
+  as the `REGRESSIONS.md` ticket when no `upstreamTicket` was declared, and must
+  match one that was. The hand-off PR swaps `test.fixme` for `test.fail()` (the
+  quarantine gate still refuses a surviving `fixme`) and re-points the
+  declaration, the spec doc's `## Tags` and the checklist bullet to the
+  follow-up. Rule in `CONTRIBUTING.md`.
 - **A confirmed `langflow-regression` owes `REGRESSIONS.md` an entry, and it is
   gated.** The ledger's own header calls the row *"a mandatory step"* and names
   the REPORT phase as one of its two owners, but no phase mentioned the file and
