@@ -2063,7 +2063,7 @@
 
 ### 🟢 Phase 0 — Validated
 
-> 983 `test()` calls carrying the `@stable` tag, distributed across 340 spec
+> 998 `test()` calls carrying the `@stable` tag, distributed across 342 spec
 > files. Run weekly by the stable workflow. New specs are merged with all
 > tests tagged `@stable`; the tag is removed per-test during weekly triage
 > when a failure is classified as a test bug — so a spec may end up with a
@@ -2081,6 +2081,11 @@
 - [x] logout leaves the access token working, and refresh is cookie-driven → `api-session-auth-lifecycle.spec.ts`
 
 #### api/connections/
+- [x] <subject.name>: an unbound handle and a pending row both fail the run with connection-unresolved, naming the handle → `api-connections-action-runs.spec.ts`
+- [x] <subject.name>: a malformed <malformed.field> is refused before the connection is looked up, with the bundle's own copy → `api-connections-action-runs.spec.ts`
+- [x] WhatsApp: a malformed recipient is refused before the connection is looked up, as a plain error with no integration code → `api-connections-action-runs.spec.ts`
+- [x] Confluence: an unconfigured approved-space setting stops the action before its connection is looked up → `api-connections-action-runs.spec.ts`
+- [x] a run refused for an expired credential marks the connection expired and unhealthy, with no health check, while a run refused for a missing scope leaves its connection as it was → `api-connections-health.spec.ts`
 - [x] a pasted Slack token is checked with Slack before it is saved, and an app-level token breaking its rules is refused locally, each with its reason → `api-connections-health.spec.ts`
 - [x] checking an app-level token does not report it healthy → `api-connections-health.spec.ts`
 - [x] deleting a connection whose provider revocation fails removes it whole → `api-connections-health.spec.ts`
@@ -2129,6 +2134,7 @@
 - [x] a round trip keeps the class the manifest names, and the stored code builds as that component → `api-connections-saved-flow-contract.spec.ts`
 - [x] imported by another user, the handle binds to that user's connection, never the exporter's → `api-connections-saved-flow-contract.spec.ts`
 - [x] a run the provider rejects surfaces no token in what it records → `api-connections-saved-flow-contract.spec.ts`
+- [x] the Playground and the trace view show the provider's refusal, not the token → `api-connections-saved-flow-contract.spec.ts`
 - [x] a connection field is never a tool argument, and a handle naming another provider is refused → `api-connections-saved-flow-contract.spec.ts`
 - [x] a saved registration is listed without its secrets, used by the next consent at once, replaced with its secret kept, and removed → `api-connections-saved-oauth-registrations.spec.ts`
 - [x] an invalid registration is refused with a message that names the problem, and never echoes what was sent → `api-connections-saved-oauth-registrations.spec.ts`
@@ -2260,6 +2266,7 @@
 - [x] a branch stopped by Component.stop() never builds and is reported inactive → `graph-execution-contract.spec.ts`
 - [x] sync reports an acyclic terminal as completed with its output (attribution control) → `graph-execution-contract.spec.ts`
 - [x] sync must not report a node downstream of a regular-port cycle as completed → `graph-execution-contract.spec.ts`
+- [x] a failing run's AG-UI stream ends at RUN_ERROR, with no RUN_FINISHED after it → `graph-execution-contract.spec.ts`
 - [x] the instance under test has no serving identity header configured → `serving-end-user-identity-default.spec.ts`
 - [x] two identities on one session share it on POST /api/v2/workflows → `serving-end-user-identity-default.spec.ts`
 - [x] two identities on one session share it on POST /api/v1/run/{id} → `serving-end-user-identity-default.spec.ts`
@@ -2367,6 +2374,7 @@
 - [x] selecting a different-provider model swaps the canvas provider icon → `agent-component-regression.spec.ts`
 - [x] API Request component — renders on canvas with correct output and URL handles → `api-request-component-regression.spec.ts`
 - [x] API Request component — inspector fields accept configured values → `api-request-component-regression.spec.ts`
+- [x] API Request component — invalid URL is accepted by field and run shows error notification → `api-request-component-regression.spec.ts`
 - [x] API Request component — GET request returns 200 and output Data contains all required fields → `api-request-component-regression.spec.ts`
 - [x] API Request component — POST method executes POST verb and returns 200 → `api-request-component-regression.spec.ts`
 - [x] API Request component — PUT method executes PUT verb and returns 200 → `api-request-component-regression.spec.ts`
@@ -2446,6 +2454,7 @@
 - [x] If-Else operator=greater than or equal routes an equal-operands match (5 >= 5) through the True branch → `if-else-component-regression.spec.ts`
 - [x] Show Legacy Components toggle controls visibility of legacy components in the sidebar → `legacy-components-toggle-regression.spec.ts`
 - [x] Loop component — renders correctly with all handles and output inspection buttons → `loop-component-regression.spec.ts`
+- [x] Loop component — run without connections shows build failed notification → `loop-component-regression.spec.ts`
 - [x] Loop component — stops after exhausting input DataFrame and emits aggregated done → `loop-component-regression.spec.ts`
 - [x] box-selecting two connected non-IO components and clicking Group collapses them into a single Group node → `nested-grouping-regression.spec.ts`
 - [x] ungrouping a Group node restores the original components and the edge between them → `nested-grouping-regression.spec.ts`
@@ -2603,7 +2612,11 @@
 - [x] a list that fails to load says so → `connector-node-picker.spec.ts`
 - [x] picking a connection binds its handle, a reload keeps it, and Clear unbinds it → `connector-node-picker.spec.ts`
 - [x] a handle that outlived its connection is shown as not found → `connector-node-picker.spec.ts`
+- [x] a connector that cannot resolve its connection shows the integration's code and hint, on the canvas and in the run stream → `connector-run-errors.spec.ts`
+- [x] a run refused for an expired credential says so with its code and hint, leaks no token, and leaves the connection Expired on its page → `connector-run-errors.spec.ts`
 - [x] a connection field has no canvas handle, so no edge can reach it → `connector-run-errors.spec.ts`
+- [x] a Jira action that cannot resolve its connection shows the integration's code and hint on the canvas → `connector-run-errors.spec.ts`
+- [x] a Jira action whose input is malformed shows invalid-request and its hint on the canvas, before any connection is looked up → `connector-run-errors.spec.ts`
 - [x] every dedicated integration action offers Tool Mode → `connector-tool-mode.spec.ts`
 - [x] an action in Tool Mode is one tool whose arguments exclude the connection → `connector-tool-mode.spec.ts`
 - [x] an action with a pagination output becomes two tools → `connector-tool-mode.spec.ts`
@@ -2765,6 +2778,7 @@
 - [x] configured OpenAI selects a GPT model in the Agent and executes the flow → `openai-provider.spec.ts`
 
 #### core-functionality/observability-monitoring/
+- [x] a misconfigured flow surfaces an appropriate build-error message → `flow-error-message.spec.ts`
 - [x] Clearing traces for a flow whose trace has spans succeeds (cascade), leaving no traces behind → `traces-delete-cascade.spec.ts`
 - [x] DELETE /api/v1/monitor/traces returns 404 for an unknown flow_id → `traces-delete.spec.ts`
 - [x] DELETE /api/v1/monitor/traces?flow_id=... clears all traces, and a second DELETE on the empty owned flow still returns 204 → `traces-delete.spec.ts`
@@ -3048,6 +3062,7 @@
 - [x] a loopback address is refused, and the refusal names the allow-list → `ssrf-url-validation.spec.ts`
 - [x] a blocked address the allow-list does not cover is refused the same way → `ssrf-url-validation.spec.ts`
 - [x] an address inside a blocked range is admitted when a CIDR entry covers it → `ssrf-url-validation.spec.ts`
+- [x] the refusal surfaces in the editor as an error, not a silent empty result → `ssrf-url-validation.spec.ts`
 - [x] mode=stream refuses a protected tweak and names the refusal → `tweaks-graph-path-floor.spec.ts`
 - [x] mode=background refuses a protected tweak and names the refusal → `tweaks-graph-path-floor.spec.ts`
 - [x] mode=sync refuses a protected tweak without ever answering 2xx → `tweaks-graph-path-floor.spec.ts`
