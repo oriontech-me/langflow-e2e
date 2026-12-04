@@ -128,16 +128,21 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     }
   }
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "a connector that cannot resolve its connection shows the integration's code and hint, on the canvas and in the run stream",
-    { tag: ["@integrations", "@ui-ux"] },
+    { tag: ["@stable", "@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       const handle = `google/${uniqueConnectionName("connrunerr_missing")}`;
       const expected = unresolved(handle);
       const flowId = await saveFlow(request, driveListFlowSpec(handle));
       (page as PageWithErrorHooks).allowFlowErrors();
       await openFlowById(page, flowId);
+
+      // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+      // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+      // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+      // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
       await test.step("the run's RUN_ERROR carries the code, and the hint after the message", async () => {
         const { error } = await runNodeForError(page);
@@ -157,10 +162,9 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "a run refused for an expired credential says so with its code and hint, leaks no token, and leaves the connection Expired on its page",
-    { tag: ["@integrations", "@ui-ux"] },
+    { tag: ["@stable", "@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       const token = `E2E-SENTINEL-connrunerr-${Date.now().toString(36)}`;
       const row = await createConnectionViaApi(request, superHeaders, {
@@ -173,6 +177,12 @@ test.describe("Connector runs — the integration's own error on the canvas, and
       const flowId = await saveFlow(request, driveListFlowSpec(`google/${row.name}`));
       (page as PageWithErrorHooks).allowFlowErrors();
       await openFlowById(page, flowId);
+
+      // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+      // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+      // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+      // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
       await test.step("the run fails with auth-expired and its hint, in the stream and on the canvas", async () => {
         const { error, body } = await runNodeForError(page);
@@ -251,10 +261,9 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "a Jira action that cannot resolve its connection shows the integration's code and hint on the canvas",
-    { tag: ["@integrations", "@ui-ux"] },
+    { tag: ["@stable", "@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       test.skip(!(await servedVersionAtLeast(request, JIRA_SINCE)), `the Jira bundle is served from ${JIRA_SINCE}`);
       const handle = `jira/${uniqueConnectionName("connrunerr_jira")}`;
@@ -262,6 +271,12 @@ test.describe("Connector runs — the integration's own error on the canvas, and
       const flowId = await saveFlow(request, jiraReadFlowSpec(handle, "DEMO-123"));
       (page as PageWithErrorHooks).allowFlowErrors();
       await openFlowById(page, flowId);
+
+      // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+      // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+      // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+      // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
       await test.step("the run's RUN_ERROR carries the code, and the message names the Jira handle", async () => {
         const { error } = await runNodeForError(page, { id: JIRA_NODE, button: JIRA_RUN_BUTTON });
@@ -281,10 +296,9 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "a Jira action whose input is malformed shows invalid-request and its hint on the canvas, before any connection is looked up",
-    { tag: ["@integrations", "@ui-ux"] },
+    { tag: ["@stable", "@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       test.skip(!(await servedVersionAtLeast(request, JIRA_SINCE)), `the Jira bundle is served from ${JIRA_SINCE}`);
       // Unbound on purpose: reading invalid-request rather than connection-unresolved is the proof of the order.
@@ -292,6 +306,12 @@ test.describe("Connector runs — the integration's own error on the canvas, and
       const flowId = await saveFlow(request, jiraReadFlowSpec(handle, "demo-123"));
       (page as PageWithErrorHooks).allowFlowErrors();
       await openFlowById(page, flowId);
+
+      // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+      // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+      // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+      // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
       await test.step("the run's RUN_ERROR is the bundle's own refusal, with the inputs hint", async () => {
         const { error } = await runNodeForError(page, { id: JIRA_NODE, button: JIRA_RUN_BUTTON });

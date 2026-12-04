@@ -228,11 +228,15 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
   }
 
   for (const subject of ACTIONS.filter((candidate) => candidate.provider !== "confluence")) {
-    // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-    test.fixme(
+    test(
       `${subject.name}: an unbound handle and a pending row both fail the run with connection-unresolved, naming the handle`,
-      { tag: ["@api", "@integrations"] },
+      { tag: ["@stable", "@api", "@integrations"] },
       async ({ request, apiCoverage }) => {
+        // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+        // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+        // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+        // "expected to fail, but passed": #2625 then deletes this line and the block.
+        test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
         apiCoverage.declare(["POST /api/v2/workflows", "POST /api/v1/connections", "GET /api/v1/connections"]);
 
         await test.step("a handle no row carries is unresolved, and the message names it", async () => {
@@ -270,11 +274,15 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
   for (const subject of ACTIONS.filter((candidate) => candidate.malformed)) {
     const malformed = subject.malformed as Malformed;
 
-    // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-    test.fixme(
+    test(
       `${subject.name}: a malformed ${malformed.field} is refused before the connection is looked up, with the bundle's own copy`,
-      { tag: ["@api", "@integrations"] },
+      { tag: ["@stable", "@api", "@integrations"] },
       async ({ request, apiCoverage }) => {
+        // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+        // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+        // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+        // "expected to fail, but passed": #2625 then deletes this line and the block.
+        test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
         apiCoverage.declare(["POST /api/v2/workflows"]);
         const values = { ...subject.wellFormed, [malformed.field]: malformed.value };
         const error = await runForError(
@@ -287,11 +295,15 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
     );
   }
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "WhatsApp: a malformed recipient is refused before the connection is looked up, as a plain error with no integration code",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+      // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+      // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+      // "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       apiCoverage.declare(["POST /api/v2/workflows"]);
       const subject = action("whatsapp");
       const error = await runForError(
@@ -305,11 +317,15 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "Confluence: an unconfigured approved-space setting stops the action before its connection is looked up",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+      // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+      // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+      // "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       apiCoverage.declare(["POST /api/v2/workflows", "POST /api/v1/connections", "GET /api/v1/connections"]);
       const subject = action("confluence");
       const expected = { code: "invalid-request", message: `${CONFLUENCE_SPACES_UNSET}\n\n${INPUTS_HINT}` };

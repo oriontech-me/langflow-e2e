@@ -330,10 +330,9 @@ test.describe("Graph execution contract — order, partial failure, skipped bran
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "a failing run's AG-UI stream ends at RUN_ERROR, with no RUN_FINISHED after it",
-    { tag: ["@api", "@regression", "@playground"] },
+    { tag: ["@api", "@regression", "@playground", "@stable"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare([WORKFLOWS_OP]);
 
@@ -368,6 +367,12 @@ test.describe("Graph execution contract — order, partial failure, skipped bran
       await test.step("the stream starts with RUN_STARTED", () => {
         expect(types[0], `the first event (stream: ${sequence})`).toBe("RUN_STARTED");
       });
+
+      // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+      // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+      // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+      // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
       await test.step("RUN_ERROR is sent once, as the last event, and no RUN_FINISHED follows", () => {
         expect(types.filter((type) => type === "RUN_ERROR"), `one RUN_ERROR (stream: ${sequence})`).toHaveLength(1);

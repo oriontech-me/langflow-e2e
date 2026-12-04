@@ -119,10 +119,9 @@ test(
 // Error path — run without connections
 // =============================================================================
 
-// Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-test.fixme(
+test(
   "Loop component — run without connections shows build failed notification",
-  { tag: ["@release", "@components"] },
+  { tag: ["@stable", "@release", "@components"] },
   async ({ page }) => {
     // The Loop component requires at least an `inputs` connection to execute.
     // Running it standalone (no connections) is an expected error path —
@@ -130,6 +129,12 @@ test.fixme(
     (page as any).allowFlowErrors();
 
     await addLoopComponent(page);
+
+    // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+    // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+    // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+    // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+    test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
     await page.getByTestId("button_run_loop").click();
 
