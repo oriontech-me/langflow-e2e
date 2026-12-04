@@ -989,7 +989,7 @@
 - [x] A conflict keeps a local draft (`lf_draft_<user>_<flow>`); a reload offers it (*"Unsaved changes from {time}"*), *Restore* puts the work back without saving, raises the conflict again and keeps the draft → `flow-functionality/multi-edit/multi-edit-run-and-draft.spec.ts`
 - [x] *Discard* removes the draft, keeps the server's version, writes nothing, and a second reload offers nothing → `flow-functionality/multi-edit/multi-edit-run-and-draft.spec.ts`
 - [x] A hyphenated API key is cleared from the draft: no `localStorage` value holds it, the offer reads *"…secret fields need to be entered again."*, and the restored field is empty → `flow-functionality/multi-edit/multi-edit-run-and-draft.spec.ts`
-- [!] An alphanumeric API key is cleared from the draft too — **declared failing** (`test.fail()`), a known defect: `removeApiKeys` keeps a key matching `/^[A-Z][A-Z0-9_]*$/i` in plain text (owner #2578, no upstream report yet) → `flow-functionality/multi-edit/multi-edit-run-and-draft.spec.ts`
+- [!] An alphanumeric API key is cleared from the draft too — **declared failing** (`test.fail()`), a known defect: `removeApiKeys` keeps a key matching `/^[A-Z][A-Z0-9_]*$/i` in plain text ([LE-3567](https://datastax.jira.com/browse/LE-3567)) → `flow-functionality/multi-edit/multi-edit-run-and-draft.spec.ts`
 - [x] A flow too large to keep a local copy (> 2 000 000 characters) stores no draft and warns *"This flow is too large to keep a local copy of your unsaved changes…"* on the next edit while the conflict stands → `flow-functionality/multi-edit/multi-edit-run-and-draft.spec.ts`
 
 #### 12.8 Protected flow versions (1.14)
