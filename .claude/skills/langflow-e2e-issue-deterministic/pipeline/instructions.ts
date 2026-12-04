@@ -70,7 +70,8 @@ export function instructionFor(s: PipelineState): string {
         `ONE VERDICT PER SYMPTOM ROW: an issue's table can list failures with different causes (#1060's second row was another issue's auto_login timeout). Give each row its own entry; a row that belongs elsewhere carries ownedBy:"#NNNN" and must be referenced in the PR body.`,
         `Any verdict other than test-defect: STOP and present evidence to the user; their decision goes in evidence.decision.`,
         `A langflow-regression verdict OWES REGRESSIONS.md an entry — mandatory, not a follow-up. Ticket filed ⇒ a "## Ledger" row whose Upstream cell names it; not filed yet ⇒ a "## Candidates" entry naming #${n}. Record the ticket in evidence.upstreamTicket ("LE-####" or "langflow#NNNNN") as soon as it exists; the PR gate verifies the entry against it.`,
-        done('DEBUG', '{"verdict":"<verdict>","summary":"<root cause>","symptoms":[{"row":"<spec.ts:line>","verdict":"<verdict>","ownedBy":"#NNNN (only if another issue owns it)"}],"decision":"<required unless test-defect>","mechanismProof":"<only if the baseline never reproduced>","upstreamTicket":"<LE-#### | langflow#NNNNN — only under a langflow-regression verdict, once filed>"}'),
+        `A langflow-regression issue CLOSES ON THE HAND-OFF (#2619): once the defect is on Jira and a follow-up issue (labels follow-up + area, naming each test as backticked spec:line) owns restoring the test, record evidence.handoff {"jiraKey":"LE-####","followUpIssue":"#NNNN"} — here or in the PR step, whichever comes first. The key only: no card title or contents (public repo). The fix PR then swaps test.fixme for test.fail() citing the follow-up, and may say "Closes #${n}".`,
+        done('DEBUG', '{"verdict":"<verdict>","summary":"<root cause>","symptoms":[{"row":"<spec.ts:line>","verdict":"<verdict>","ownedBy":"#NNNN (only if another issue owns it)"}],"decision":"<required unless test-defect>","mechanismProof":"<only if the baseline never reproduced>","upstreamTicket":"<LE-#### | langflow#NNNNN — only under a langflow-regression verdict, once filed>","handoff":{"jiraKey":"<LE-####>","followUpIssue":"<#NNNN — only once the follow-up exists>"}}'),
       ].join('\n')
 
     case 'IMPLEMENT':
@@ -127,9 +128,10 @@ export function instructionFor(s: PipelineState): string {
         `The complete gate fetches the REAL PR body via "gh pr view" and verifies branch name, Closes line, and roadmap label mechanically against it.`,
         `It also checks BRANCH PURITY (git diff origin/main..HEAD must carry only the files this pipeline touched — rebasing onto a local main that another session committed to absorbs their work) and the CI verdict.`,
         `Under a langflow-regression verdict it additionally requires the REGRESSIONS.md entry: a Ledger row whose Upstream cell names the ticket, or a Candidates entry naming #${n} when none is filed. The ticket is read from evidence.upstreamTicket here, falling back to what DEBUG recorded — pass it here if it was filed after that phase closed.`,
+        `"Closes #${n}" under a langflow-regression verdict needs the hand-off on record (#2619): evidence.handoff {jiraKey, followUpIssue}, here or from DEBUG. Without it, reference the issue without closing it ("Refs #${n}"). The hand-off's key also stands in as the ledger ticket.`,
         `Wait for the checks. All green → ciVerdict "green". Red for a cause outside this PR → comment on the PR naming the cause, the evidence that it is ambient and why merging is still right, then pass ciVerdict "ambient-red" with that comment's URL.`,
         `Post-merge: verify the issue actually closed (edited-Fixes GitHub quirk) and delete the branch.`,
-        done('PR', '{"prUrl":"<url>","ciVerdict":"green|ambient-red","justificationCommentUrl":"<required when ambient-red>","upstreamTicket":"<LE-#### | langflow#NNNNN — only if the ticket was filed after DEBUG closed>"}'),
+        done('PR', '{"prUrl":"<url>","ciVerdict":"green|ambient-red","justificationCommentUrl":"<required when ambient-red>","upstreamTicket":"<LE-#### | langflow#NNNNN — only if the ticket was filed after DEBUG closed>","handoff":{"jiraKey":"<LE-####>","followUpIssue":"<#NNNN>"}}'),
       ].join('\n')
 
     case 'DISPATCH':

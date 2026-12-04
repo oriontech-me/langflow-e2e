@@ -7,6 +7,7 @@ import {
   symptomsOwnedElsewhere, checkDebugEvidence, checkBranchPurity, checkCiVerdict,
   checkFinalGreenCoverage, finalGreenTargets, resolveClassification,
   checkRegressionLedger, normalizeUpstreamTicket, LEDGER_FILE,
+  handoffProblems, ledgerTicket, upstreamFixIsValidated,
 } from './gates.ts'
 import type { RunRecord } from './types.ts'
 import { enumerateRunnableTests, enumerateUnenumerableTests } from './runners.ts'
@@ -205,11 +206,12 @@ test('PR readiness checks branch, Closes line, roadmap label for wave issues', (
   assert.equal(bad.length, 3)
 })
 
-// A `langflow-regression` issue must SURVIVE its own fix PR (#1759). Its
-// deliverable says so: "this issue stays open until the upstream fix lands in
-// langflowai/langflow-nightly:latest, is re-validated there, and @stable is
-// restored". `Closes #NNN` would close it at merge and drop the tracking of an
-// upstream ticket that is still open — so under that verdict the gate INVERTS:
+// A `langflow-regression` issue must SURVIVE its own fix PR unless something
+// else tracks the defect (#1759). Its deliverable used to say so outright ("this
+// issue stays open until the upstream fix lands …"); since #2619 it closes on the
+// hand-off instead, tested further down. With neither the hand-off nor a
+// validated fix on record, `Closes #NNN` would close it at merge and drop the
+// tracking of an upstream ticket that is still open — so the gate INVERTS:
 // a non-closing reference is required and `Closes` is the defect. The house
 // convention already does this by hand (PR #1761: "Tracked by #1759 — this PR
 // does not fix it, and does not close that issue").
@@ -236,7 +238,8 @@ test('a langflow-regression PR is REFUSED for saying Closes (#1759)', () => {
   })
   assert.equal(problems.length, 1)
   assert.match(problems[0], /Closes #1759/)
-  assert.match(problems[0], /stay open|must not close|Refs/i)
+  assert.match(problems[0], /handoff: \{jiraKey, followUpIssue\}/)
+  assert.match(problems[0], /Refs #1759/)
 })
 
 // The condition under which that inversion LIFTS was written into the refusal's
@@ -371,6 +374,58 @@ test('the hand-off record changes nothing for a non-regression verdict (#2619)',
   })
   assert.equal(problems.length, 1)
   assert.match(problems[0], /missing "Closes #2616"/)
+})
+
+test('the refusal says WHICH half of an incomplete hand-off is missing (#2619)', () => {
+  const problems = checkPrReadiness({
+    branch: 'fix/issue-2616-webhook-404', prBody: 'Closes #2616',
+    issue: 2616, isWave: false, labels: [], verdict: REGRESSION,
+    handoff: { jiraKey: 'https://example.atlassian.net/browse/LE-3571', followUpIssue: 'langflow/e2e-qa#4' },
+  })
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /handoff\.jiraKey .* is not a Jira key/)
+  assert.match(problems[0], /handoff\.followUpIssue .* write 2620, "#2620" or "Langflow\/e2e-qa#41"/)
+})
+
+test('handoffProblems: null, padding, other projects, URLs and lowercase slugs (#2619)', () => {
+  // null reached the gate as a raw TypeError before: it is "no record", not a crash.
+  assert.deepEqual(handoffProblems(null, 2616), ['no handoff recorded'])
+  assert.deepEqual(handoffProblems('LE-3571' as never, 2616), ['no handoff recorded'])
+  assert.deepEqual(handoffProblems({ jiraKey: '  LE-3571 ', followUpIssue: ' #2620 ' }, 2616), [])
+  // Only the LE project: the ledger gate recognises no other, so ABC-12 would
+  // pass here and fail REGRESSIONS.md.
+  assert.equal(handoffProblems({ jiraKey: 'ABC-12', followUpIssue: 2620 }, 2616).length, 1)
+  for (const followUpIssue of [
+    'langflow/e2e-qa#4',
+    'https://github.ibm.com/Langflow/e2e-qa/issues/4',
+    'https://github.com/oriontech-me/langflow-e2e/issues/2620',
+    2620.5,
+  ]) {
+    assert.equal(handoffProblems({ jiraKey: 'LE-3571', followUpIssue }, 2616).length, 1, String(followUpIssue))
+  }
+  assert.equal(upstreamFixIsValidated(null), false)
+})
+
+test('a record carrying BOTH the hand-off and a validated fix may close (#2619)', () => {
+  const problems = checkPrReadiness({
+    branch: 'fix/issue-2616-webhook-404', prBody: 'Closes #2616',
+    issue: 2616, isWave: false, labels: [], verdict: REGRESSION,
+    upstreamFixValidated: { image: '1.14.0.dev48', howVerified: 'webhook answers 202 again' },
+    handoff: { jiraKey: 'LE-3571', followUpIssue: 2620 },
+  })
+  assert.deepEqual(problems, [])
+})
+
+test('ledgerTicket: the hand-off key stands in for a missing upstreamTicket and must agree with one (#2619)', () => {
+  // Without the stand-in a hand-off naming LE-3571 could pass the ledger on a
+  // "## Candidates" entry, i.e. "not filed yet", with the card filed.
+  assert.deepEqual(ledgerTicket(undefined, { jiraKey: 'LE-3571', followUpIssue: 2620 }), { ticket: 'LE-3571' })
+  assert.deepEqual(ledgerTicket(undefined, undefined), {})
+  assert.deepEqual(ledgerTicket(undefined, null), {})
+  assert.deepEqual(ledgerTicket(undefined, { jiraKey: 'not a key' }), {})
+  assert.deepEqual(ledgerTicket('LE-3571', { jiraKey: 'LE-3571' }), { ticket: 'LE-3571' })
+  assert.deepEqual(ledgerTicket('langflow#15078', { jiraKey: 'LE-3571' }), { ticket: 'langflow#15078' })
+  assert.match(ledgerTicket('LE-9999', { jiraKey: 'LE-3571' }).problem ?? '', /different Jira cards/)
 })
 
 test('a langflow-regression PR still needs SOME reference to its issue (#1759)', () => {
