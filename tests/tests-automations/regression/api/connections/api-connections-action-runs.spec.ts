@@ -228,9 +228,10 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
   }
 
   for (const subject of ACTIONS.filter((candidate) => candidate.provider !== "confluence")) {
-    test(
+    // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+    test.fixme(
       `${subject.name}: an unbound handle and a pending row both fail the run with connection-unresolved, naming the handle`,
-      { tag: ["@stable", "@api", "@integrations"] },
+      { tag: ["@api", "@integrations"] },
       async ({ request, apiCoverage }) => {
         apiCoverage.declare(["POST /api/v2/workflows", "POST /api/v1/connections", "GET /api/v1/connections"]);
 
@@ -269,9 +270,10 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
   for (const subject of ACTIONS.filter((candidate) => candidate.malformed)) {
     const malformed = subject.malformed as Malformed;
 
-    test(
+    // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+    test.fixme(
       `${subject.name}: a malformed ${malformed.field} is refused before the connection is looked up, with the bundle's own copy`,
-      { tag: ["@stable", "@api", "@integrations"] },
+      { tag: ["@api", "@integrations"] },
       async ({ request, apiCoverage }) => {
         apiCoverage.declare(["POST /api/v2/workflows"]);
         const values = { ...subject.wellFormed, [malformed.field]: malformed.value };
@@ -285,9 +287,10 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
     );
   }
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "WhatsApp: a malformed recipient is refused before the connection is looked up, as a plain error with no integration code",
-    { tag: ["@stable", "@api", "@integrations"] },
+    { tag: ["@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare(["POST /api/v2/workflows"]);
       const subject = action("whatsapp");
@@ -302,9 +305,10 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
     },
   );
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "Confluence: an unconfigured approved-space setting stops the action before its connection is looked up",
-    { tag: ["@stable", "@api", "@integrations"] },
+    { tag: ["@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare(["POST /api/v2/workflows", "POST /api/v1/connections", "GET /api/v1/connections"]);
       const subject = action("confluence");

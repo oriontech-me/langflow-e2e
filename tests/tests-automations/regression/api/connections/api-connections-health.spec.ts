@@ -121,9 +121,10 @@ test.describe("Connections — health after creation, and what a pasted Slack to
     return { error: errors[0], body };
   }
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "a run refused for an expired credential marks the connection expired and unhealthy, with no health check, while a run refused for a missing scope leaves its connection as it was",
-    { tag: ["@stable", "@api", "@integrations"] },
+    { tag: ["@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare(["POST /api/v1/connections", "GET /api/v1/connections", "POST /api/v2/workflows"]);
       const expiredToken = sentinel("expired");

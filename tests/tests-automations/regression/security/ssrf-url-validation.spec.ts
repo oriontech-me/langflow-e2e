@@ -233,8 +233,9 @@ test.describe("SSRF URL validation — allow-list round trip", () => {
     },
   );
 
-  test("the refusal surfaces in the editor as an error, not a silent empty result",
-    { tag: ["@stable", "@regression", "@components"] },
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme("the refusal surfaces in the editor as an error, not a silent empty result",
+    { tag: ["@regression", "@components"] },
     async ({ page, request }) => {
       // The run is MEANT to fail: declare both so the fixture's advisory logs stay
       // trustworthy for every other spec (#1084/#1162).

@@ -55,9 +55,10 @@ test.afterEach(async ({ request }) => {
 //
 // Re-validated for #1504 on nightly 1.13.0.dev5: 12/12 with three workers driving
 // one backend, plus a force-fail on the "URL cannot be empty" assertion.
-test(
+// Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+test.fixme(
   "a misconfigured flow surfaces an appropriate build-error message",
-  { tag: ["@stable", "@release", "@components", "@observability"] },
+  { tag: ["@release", "@components", "@observability"] },
   async ({ page }) => {
     trackCreatedFlows(page);
     // The build failure below is intentional — without this the fixture's

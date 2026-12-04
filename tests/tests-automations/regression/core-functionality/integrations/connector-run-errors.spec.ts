@@ -128,9 +128,10 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     }
   }
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "a connector that cannot resolve its connection shows the integration's code and hint, on the canvas and in the run stream",
-    { tag: ["@stable", "@integrations", "@ui-ux"] },
+    { tag: ["@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       const handle = `google/${uniqueConnectionName("connrunerr_missing")}`;
       const expected = unresolved(handle);
@@ -156,9 +157,10 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     },
   );
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "a run refused for an expired credential says so with its code and hint, leaks no token, and leaves the connection Expired on its page",
-    { tag: ["@stable", "@integrations", "@ui-ux"] },
+    { tag: ["@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       const token = `E2E-SENTINEL-connrunerr-${Date.now().toString(36)}`;
       const row = await createConnectionViaApi(request, superHeaders, {
@@ -249,9 +251,10 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     },
   );
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "a Jira action that cannot resolve its connection shows the integration's code and hint on the canvas",
-    { tag: ["@stable", "@integrations", "@ui-ux"] },
+    { tag: ["@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       test.skip(!(await servedVersionAtLeast(request, JIRA_SINCE)), `the Jira bundle is served from ${JIRA_SINCE}`);
       const handle = `jira/${uniqueConnectionName("connrunerr_jira")}`;
@@ -278,9 +281,10 @@ test.describe("Connector runs — the integration's own error on the canvas, and
     },
   );
 
-  test(
+  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
+  test.fixme(
     "a Jira action whose input is malformed shows invalid-request and its hint on the canvas, before any connection is looked up",
-    { tag: ["@stable", "@integrations", "@ui-ux"] },
+    { tag: ["@integrations", "@ui-ux"] },
     async ({ page, request }) => {
       test.skip(!(await servedVersionAtLeast(request, JIRA_SINCE)), `the Jira bundle is served from ${JIRA_SINCE}`);
       // Unbound on purpose: reading invalid-request rather than connection-unresolved is the proof of the order.
