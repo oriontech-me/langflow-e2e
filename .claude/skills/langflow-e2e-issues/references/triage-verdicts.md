@@ -46,8 +46,10 @@ Route by the verdict:
   broken behavior.** Typical outcomes the user may pick: report upstream,
   gate the test `expected-fail` referencing the bug, or park the issue.
   Once it is reported on Jira, the issue closes on that hand-off, citing the
-  card key, and a follow-up issue owns restoring the test when the fix reaches
-  the release branch (`CONTRIBUTING.md`, #2619).
+  card key only, and a follow-up issue (`follow-up` + area label, naming each
+  test as backticked `spec:line`) owns restoring the test when the fix reaches
+  the release branch. The hand-off PR declares the test with `test.fail()` and
+  re-points its citations to the follow-up (`CONTRIBUTING.md`, #2619).
   (Real case: #505 — credential delete→re-add poisons the provider-key cache
   backend-side; the test was redesigned to stop touching the broken surface
   and the bug flagged, not papered over.)

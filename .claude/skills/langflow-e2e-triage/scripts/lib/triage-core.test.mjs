@@ -475,6 +475,17 @@ test('renderDedicatedIssueBody always carries the canonical deliverables', () =>
   assert.ok(body.includes('- [ ] Extra thing.'));
 });
 
+test('the canonical deliverables carry the hand-off rule (#2619)', () => {
+  // The issue closes when the work depending on its owner is done; what makes the
+  // rule workable is the follow-up being findable and the hand-off leaking nothing.
+  const body = renderDedicatedIssueBody(CLUSTER);
+  assert.match(body, /- \[ \] If the fix depends on someone outside the team \(#2619\)/);
+  assert.match(body, /`LE-NNNN`, the key only: this repository is public/);
+  assert.match(body, /never `daily-failure`\/`bug`\/`flaky`\/`migration-\*`, naming each test as backticked `spec:line`/);
+  assert.match(body, /its PR replaces `test\.fixme` with `test\.fail\(\)` citing the follow-up/);
+  assert.ok(!/stays \*\*open\*\* until the upstream fix/.test(body), 'the old keep-open rule is gone');
+});
+
 test('renderDedicatedIssueBody adds the flake block only when asked', () => {
   assert.ok(!renderDedicatedIssueBody(CLUSTER).includes('## Flake signal'));
   const body = renderDedicatedIssueBody({

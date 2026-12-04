@@ -934,7 +934,7 @@ The triage is **dispatch, not solution**. Its analysis is **preliminary and desc
 - Environment signals (guard tripped, many unrelated tests failing together, a network/provider error in the signature) **may be noted descriptively**, as an observation — never as a verdict.
 - Advancing root-cause **leads** is welcome, as long as nothing closes the analysis. The definitive classification (product broke × test wrong) happens **on the dedicated issue**, not here.
 
-### Writing the dedicated (follow-up) issue
+### Writing the dedicated issue
 
 The dedicated issue spun out of the triage must be **clear and agnostic**:
 
@@ -962,13 +962,14 @@ When the fix depends on someone outside the team, steps 1 and 2 move to the foll
 
 - **If it depends only on us** (a test defect, or an intentional product change the suite must follow), the issue closes when it is resolved, by the PR that fixes it, as above.
 - **If it depends on someone else**, the issue closes when the problem is **handed to the right owner**, with the hand-off on record, and a **follow-up issue** tracks what is left. The time the other owner takes is not counted against whoever owns the original issue in the QA platform's issue indicators.
-  - **A Langflow regression** is reported on Jira. The closing comment cites the card's **key** (`LE-NNNN`) and links the follow-up.
+  - **A Langflow regression** is reported on Jira. The closing comment cites the card's **key** (`LE-NNNN`) and links the follow-up. The issue's own PR, the one that closes it, replaces any `test.fixme` on the affected tests with `test.fail()` declaring the defect, so the test keeps reporting and the day the fix lands shows up as an unexpected pass. Leaving it muted would hide that day.
   - **An exhausted provider key, or another account-level blocker**, is reported to Orion's leadership. The closing comment says when and through which channel, and links the follow-up. No amounts, no credentials.
-- **The follow-up issue** carries the `follow-up` label and the area label, and **never** `daily-failure`, `bug`, `flaky` or `migration-*`, which would put it back under the one-business-day SLA. Its body carries the hand-off reference and the affected tests as backticked `spec:line`, so the `@stable` ownership guard and the platform's tracked chip still find an open owner. It is done when the fix reaches the **release branch** (`release-1.x.0`), the test is re-validated there, `test.fixme` / `test.fail()` is removed and `@stable` is restored. Then it closes.
+- **The follow-up issue** carries the `follow-up` label and the area label, and **never** `daily-failure`, `bug`, `flaky` or `migration-*`, which would put it back under the one-business-day SLA. Its body carries the hand-off reference and the affected tests as backticked `spec:line`, so the `@stable` ownership guard and the platform's tracked chip still find an open owner. It is done when the fix reaches the **release branch** (`release-1.x.0`), the test is re-validated there, `test.fail()` is removed, `@stable` is restored and, for a regression, the `REGRESSIONS.md` row's `Fixed in` names the version. Then it closes.
+- **Every citation moves to the follow-up.** The `test.fail()` / `test.fixme` description, the spec doc's `## Tags` justification and the `[-]` `QA-CHECKLIST.md` bullet cite the follow-up issue, not the closed one, and the hand-off PR makes that change. A reason citing only closed issues reads as expired to the gate-justification check (#1783), and the triage enriches the issue a `test.fail()` cites when its body starts passing.
 - **What this repository may show:** it is public. Cite only the Jira **key**, never the card's title, description or contents. `REGRESSIONS.md` already cites keys publicly. A security defect is not described in a public issue at all.
-- **Never close on a test-side workaround.** Weakening the test to accept broken behaviour is not a hand-off: the regression goes to Jira, and the test stays quarantined (or declared with `test.fail()`) under the follow-up.
+- **Never close on a test-side workaround.** Weakening the test to accept broken behaviour is not a hand-off: the regression goes to Jira, and the test stays declared with `test.fail()` under the follow-up.
 
-The spec doc is **not updated** during this cycle — the auto-removal commit, the dedicated issue, and the restoration PR are the traceability record.
+The spec doc is **not updated** during this cycle — the auto-removal commit, the dedicated issue, and the restoration PR are the traceability record. The one exception is a hand-off, which re-points the doc's citation to the follow-up as described above.
 
 ### The reconciler — a removal nobody owns is found mechanically (#1746)
 
