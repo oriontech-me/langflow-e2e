@@ -17,6 +17,20 @@ export interface LlmCall {
   text: string | null;
   /** The model that SERVED the call (`generation_info.model_name`), else the one requested. */
   model: string | null;
+  /** Why the call ended (`generation_info.finish_reason`), e.g. `STOP` or `PROHIBITED_CONTENT` (#2617). */
+  finishReason?: string | null;
+}
+
+/**
+ * The `finish_reason` values with which a provider's content filter ends an answer
+ * (#2617). Gemini sends them as `FinishReason` names; a prefixed form
+ * (`FinishReason.SAFETY`) is accepted too.
+ */
+const CONTENT_FILTER_REASON = /(?:^|\.)(PROHIBITED_CONTENT|SAFETY|BLOCKLIST|SPII|RECITATION)$/i;
+
+/** True when `finishReason` names a provider content filter. */
+export function isContentFilterReason(finishReason: string | null | undefined): boolean {
+  return typeof finishReason === "string" && CONTENT_FILTER_REASON.test(finishReason.trim());
 }
 
 /** The LLM calls of a session, or why they could not be read (#1012: unknown is not clean). */
@@ -46,6 +60,12 @@ export type SessionLlmCalls = { available: true; calls: LlmCall[] } | { availabl
  * Neither cause reproduced on demand: 0 failures in about 175 runs, local and VM.
  * So the evidence has to come from the occurrence itself.
  *
+ * #2617 found the second cause, after LE-2919 had fixed the first: Google's content
+ * filter ends the answer at `"Echo: hello m"` with `finish_reason:
+ * PROHIBITED_CONTENT` (3 of 60 direct API calls on `1.14.0.dev47`). So each call's
+ * `finish_reason` is read too, and a content-filter reason is named as the
+ * provider's cut instead of the strict prefix being blamed on Langflow.
+ *
  * Two properties are contractual, and both are pinned in
  * `describe-agent-reply-loss.test.ts`:
  *
@@ -73,11 +93,23 @@ export function describeAgentReplyLoss(input: {
       for (const output of outputs) lines.push(`echo tool output: ${quote(output)}`);
     }
 
+    const llm = input.llm;
+    const calls = llm && typeof llm === "object" && llm.available && Array.isArray(llm.calls) ? llm.calls : [];
+    const filtered = calls
+      .map((call, i) => ({ index: i + 1, reason: call?.finishReason }))
+      .filter((c): c is { index: number; reason: string } => isContentFilterReason(c.reason));
+
     const trimmed = reply.trim();
     if (trimmed === "") {
       lines.push(
         "persisted reply is empty: the #2176 mechanism can produce it (string chunks followed by a " +
           "signed empty dict), and so can a read taken before the turn ended (#2095)",
+      );
+    } else if (outputs.some((o) => o.startsWith(trimmed) && o.trim() !== trimmed) && filtered.length > 0) {
+      lines.push(
+        "the persisted reply is a strict prefix of the echo tool output, but the provider's content " +
+          "filter ended the answer (see below): Langflow persisted what the model sent, so this is not " +
+          "the #2176 signature",
       );
     } else if (outputs.some((o) => o.startsWith(trimmed) && o.trim() !== trimmed)) {
       lines.push(
@@ -92,7 +124,6 @@ export function describeAgentReplyLoss(input: {
       );
     }
 
-    const llm = input.llm;
     if (!llm || typeof llm !== "object") {
       lines.push("LLM calls unavailable: no trace reading was taken");
     } else if (!llm.available) {
@@ -102,9 +133,17 @@ export function describeAgentReplyLoss(input: {
     } else {
       llm.calls.forEach((call, i) => {
         lines.push(
-          `LLM call ${i + 1}: model ${call.model ?? "<unknown>"}, text ${call.text === null ? "<unreadable>" : quote(call.text)}`,
+          `LLM call ${i + 1}: model ${call.model ?? "<unknown>"}, ` +
+            `finish_reason ${typeof call.finishReason === "string" && call.finishReason !== "" ? call.finishReason : "<unknown>"}, ` +
+            `text ${call.text === null ? "<unreadable>" : quote(call.text)}`,
         );
       });
+      for (const { index, reason } of filtered) {
+        lines.push(
+          `provider content filter: LLM call ${index} ended on finish_reason ${reason}. The provider ` +
+            "cut the answer, not Langflow (#2617)",
+        );
+      }
       const replyHasPayload = input.payload.test(reply);
       const llmHasPayload = llm.calls.some((c) => c.text !== null && input.payload.test(c.text));
       if (llmHasPayload && !replyHasPayload) {
@@ -184,17 +223,21 @@ function readLlmSpan(span: { outputs?: unknown; modelName?: unknown }): LlmCall 
     try {
       outputs = JSON.parse(outputs);
     } catch {
-      return { text: null, model: requested };
+      return { text: null, model: requested, finishReason: null };
     }
   }
   const first = (outputs as { generations?: unknown } | null)?.generations;
   const generation = Array.isArray(first) && Array.isArray(first[0]) ? first[0][0] : undefined;
-  if (!generation || typeof generation !== "object") return { text: null, model: requested };
+  if (!generation || typeof generation !== "object") return { text: null, model: requested, finishReason: null };
   const text = (generation as { text?: unknown }).text;
-  const served = (generation as { generation_info?: { model_name?: unknown } }).generation_info?.model_name;
+  const info = (generation as { generation_info?: { model_name?: unknown; finish_reason?: unknown } })
+    .generation_info;
+  const served = info?.model_name;
+  const finish = info?.finish_reason;
   return {
     text: typeof text === "string" ? text : null,
     model: typeof served === "string" && served !== "" ? served : requested,
+    finishReason: typeof finish === "string" && finish !== "" ? finish : null,
   };
 }
 

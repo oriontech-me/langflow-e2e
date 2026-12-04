@@ -1,4 +1,4 @@
-// Unit tests for describe-agent-reply-loss (#2176).
+// Unit tests for describe-agent-reply-loss (#2176, #2617).
 // Run with: npm run test:units
 //
 // The helper exists because the VM daily failed
@@ -25,6 +25,7 @@ import type { APIRequestContext } from "@playwright/test";
 import {
   collectLlmCalls,
   describeAgentReplyLoss,
+  isContentFilterReason,
   readSessionLlmCalls,
   toolOutputText,
 } from "./describe-agent-reply-loss";
@@ -33,10 +34,10 @@ const PAYLOAD = /hello mcp/i;
 const FULL = "Echo: hello mcp (probe-0-1791250691528)";
 
 /** The shape `GET /api/v1/monitor/traces/{id}` returned on 1.13.0.dev33. */
-function traceDetail(calls: Array<{ text: string; model: string }>, asString = false) {
+function traceDetail(calls: Array<{ text: string; model: string; finish?: string }>, asString = false) {
   const llmSpans = calls.map((c, i) => {
     const outputs = {
-      generations: [[{ text: c.text, generation_info: { finish_reason: "STOP", model_name: c.model } }]],
+      generations: [[{ text: c.text, generation_info: { finish_reason: c.finish ?? "STOP", model_name: c.model } }]],
     };
     return {
       id: `llm-${i}`,
@@ -67,21 +68,21 @@ test("collectLlmCalls returns each llm span's text and SERVED model, nested at a
     ]),
   );
   assert.deepEqual(calls, [
-    { text: "", model: "gemini-3.8-flash" },
-    { text: FULL, model: "gemini-3.8-flash" },
+    { text: "", model: "gemini-3.8-flash", finishReason: "STOP" },
+    { text: FULL, model: "gemini-3.8-flash", finishReason: "STOP" },
   ]);
 });
 
 test("collectLlmCalls reads outputs serialised as a JSON string", () => {
   const calls = collectLlmCalls(traceDetail([{ text: FULL, model: "gemini-2.5-flash" }], true));
-  assert.deepEqual(calls, [{ text: FULL, model: "gemini-2.5-flash" }]);
+  assert.deepEqual(calls, [{ text: FULL, model: "gemini-2.5-flash", finishReason: "STOP" }]);
 });
 
 test("collectLlmCalls falls back to the span's requested model when the served one is absent", () => {
   const calls = collectLlmCalls({
     spans: [{ type: "llm", modelName: "gemini-flash-latest", outputs: { generations: [[{ text: "x" }]] } }],
   });
-  assert.deepEqual(calls, [{ text: "x", model: "gemini-flash-latest" }]);
+  assert.deepEqual(calls, [{ text: "x", model: "gemini-flash-latest", finishReason: null }]);
 });
 
 test("collectLlmCalls never throws on garbage and returns no calls", () => {
@@ -89,8 +90,30 @@ test("collectLlmCalls never throws on garbage and returns no calls", () => {
     assert.doesNotThrow(() => collectLlmCalls(garbage));
   }
   assert.deepEqual(collectLlmCalls({ spans: [{ type: "llm", outputs: "{bad" }] }), [
-    { text: null, model: null },
+    { text: null, model: null, finishReason: null },
   ]);
+});
+
+test("collectLlmCalls reads each call's finish_reason (#2617)", () => {
+  const calls = collectLlmCalls(
+    traceDetail([
+      { text: "", model: "gemini-3.8-flash" },
+      { text: "Echo: hello m", model: "gemini-3.8-flash", finish: "PROHIBITED_CONTENT" },
+    ]),
+  );
+  assert.deepEqual(
+    calls.map((c) => c.finishReason),
+    ["STOP", "PROHIBITED_CONTENT"],
+  );
+});
+
+test("isContentFilterReason names Gemini's filter reasons and nothing else", () => {
+  for (const reason of ["PROHIBITED_CONTENT", "SAFETY", "BLOCKLIST", "SPII", "RECITATION", "FinishReason.SAFETY", "safety"]) {
+    assert.equal(isContentFilterReason(reason), true, reason);
+  }
+  for (const reason of ["STOP", "MAX_TOKENS", "OTHER", "", "UNSAFETY", "SAFETY_X", null, undefined]) {
+    assert.equal(isContentFilterReason(reason), false, String(reason));
+  }
 });
 
 test("toolOutputText reads a dumped ToolMessage, a bare string, and nothing else", () => {
@@ -254,7 +277,10 @@ test("readSessionLlmCalls queries by flow AND session, then reads each trace's d
     budgetMs: 50,
     intervalMs: 1,
   });
-  assert.deepEqual(result, { available: true, calls: [{ text: FULL, model: "gemini-3.8-flash" }] });
+  assert.deepEqual(result, {
+    available: true,
+    calls: [{ text: FULL, model: "gemini-3.8-flash", finishReason: "STOP" }],
+  });
   assert.match(seen[0], /flow_id=f1/);
   assert.match(seen[0], /session_id=s%201/);
 });
@@ -315,4 +341,78 @@ test("readSessionLlmCalls names a failing list request and a throwing transport,
   });
   assert.equal(r2.available, false);
   assert.match((r2 as { reason: string }).reason, /socket hang up/);
+});
+
+test("a strict prefix cut by the provider's content filter names the filter and does not blame Langflow (#2617)", () => {
+  // The shape of the 2026-11-25 and 2026-12-03 failures, with the finish_reason
+  // the direct API measurement found on the cut answers.
+  const message = describeAgentReplyLoss({
+    replyText: "Echo: hello m",
+    payload: PAYLOAD,
+    toolOutputs: [FULL],
+    llm: {
+      available: true,
+      calls: [
+        { text: "", model: "gemini-3.8-flash", finishReason: "STOP" },
+        { text: "Echo: hello m", model: "gemini-3.8-flash", finishReason: "PROHIBITED_CONTENT" },
+      ],
+    },
+  });
+  assert.match(message, /provider content filter: LLM call 2 ended on finish_reason PROHIBITED_CONTENT/);
+  assert.match(message, /not Langflow/);
+  assert.match(message, /strict prefix/);
+  assert.match(message, /not the #2176 signature/);
+  assert.doesNotMatch(message, /^#2176 signature/m);
+  assert.doesNotMatch(message, /_coerce_ai_message_blocks/);
+  assert.doesNotMatch(message, /provider content filter: LLM call 1/);
+  assert.match(message, /LLM call 1: model gemini-3\.8-flash, finish_reason STOP,/);
+});
+
+test("a strict prefix with no filter reason still names the #2176 signature", () => {
+  const message = describeAgentReplyLoss({
+    replyText: "Echo: hello m",
+    payload: PAYLOAD,
+    toolOutputs: [FULL],
+    llm: {
+      available: true,
+      calls: [{ text: "Echo: hello m", model: "gemini-3.8-flash", finishReason: "STOP" }],
+    },
+  });
+  assert.match(message, /^#2176 signature/m);
+  assert.doesNotMatch(message, /provider content filter/);
+});
+
+test("an unreadable finish_reason is printed as unknown, never as a filter", () => {
+  const message = describeAgentReplyLoss({
+    replyText: "Echo: hello m",
+    payload: PAYLOAD,
+    toolOutputs: [FULL],
+    llm: { available: true, calls: [{ text: "Echo: hello m", model: "gemini-3.8-flash" }] },
+  });
+  assert.match(message, /finish_reason <unknown>/);
+  assert.doesNotMatch(message, /provider content filter/);
+});
+
+test("a content-filter reason is named even when the reply is not a prefix of the tool output", () => {
+  const message = describeAgentReplyLoss({
+    replyText: "I cannot help with that.",
+    payload: PAYLOAD,
+    toolOutputs: [FULL],
+    llm: {
+      available: true,
+      calls: [{ text: "I cannot help with that.", model: "gemini-3.8-flash", finishReason: "SAFETY" }],
+    },
+  });
+  assert.match(message, /provider content filter: LLM call 1 ended on finish_reason SAFETY/);
+});
+
+test("describeAgentReplyLoss never throws on hostile call entries", () => {
+  assert.doesNotThrow(() =>
+    describeAgentReplyLoss({
+      replyText: "Echo: hello m",
+      payload: PAYLOAD,
+      toolOutputs: [FULL],
+      llm: { available: true, calls: [null, { finishReason: 42 }] as unknown as [] },
+    }),
+  );
 });
