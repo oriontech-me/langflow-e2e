@@ -948,6 +948,7 @@ test.describe("Connections — the saved-flow contract", () => {
     "the Playground and the trace view show the provider's refusal, not the token",
     {
       tag: [
+        "@stable",
         "@api",
         "@integrations",
         "@playground",
@@ -955,10 +956,6 @@ test.describe("Connections — the saved-flow contract", () => {
       ],
     },
     async ({ page, request }) => {
-      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
-      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
-      // remove test.fail() and restore @stable as #2625 describes.
-      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       // The run fails at the provider on purpose; the gate would otherwise fail the test.
       (page as PageWithErrorHooks).allowFlowErrors();
       const { connection, sentinels } = await providerBoundConnection(
@@ -989,6 +986,12 @@ test.describe("Connections — the saved-flow contract", () => {
           },
           "playground",
         );
+
+        // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+        // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+        // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+        // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+        test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
         await test.step("the Playground shows the refusal and no token", async () => {
           await page.goto(`/flow/${flowId}`);

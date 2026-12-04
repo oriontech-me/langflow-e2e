@@ -123,12 +123,8 @@ test.describe("Connections — health after creation, and what a pasted Slack to
 
   test(
     "a run refused for an expired credential marks the connection expired and unhealthy, with no health check, while a run refused for a missing scope leaves its connection as it was",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
-      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
-      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
-      // remove test.fail() and restore @stable as #2625 describes.
-      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       apiCoverage.declare(["POST /api/v1/connections", "GET /api/v1/connections", "POST /api/v2/workflows"]);
       const expiredToken = sentinel("expired");
       const narrowToken = sentinel("narrow");
@@ -143,6 +139,12 @@ test.describe("Connections — health after creation, and what a pasted Slack to
           expect(row.connection, row.name).toMatchObject({ status: "ready", health: "unknown", health_checked_at: null });
         }
       });
+
+      // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+      // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+      // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+      // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
       await test.step("the expired row's run fails with auth-expired and its hint, and leaks no token", async () => {
         const { error, body } = await runForError(request, await driveListFlow(request, `google/${expired.name}`));

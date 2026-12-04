@@ -230,11 +230,12 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
   for (const subject of ACTIONS.filter((candidate) => candidate.provider !== "confluence")) {
     test(
       `${subject.name}: an unbound handle and a pending row both fail the run with connection-unresolved, naming the handle`,
-      { tag: ["@api", "@integrations"] },
+      { tag: ["@stable", "@api", "@integrations"] },
       async ({ request, apiCoverage }) => {
-        // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
-        // correct contract. When this reports "expected to fail, but passed", the fix has landed:
-        // remove test.fail() and restore @stable as #2625 describes.
+        // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+        // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+        // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+        // "expected to fail, but passed": #2625 then deletes this line and the block.
         test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
         apiCoverage.declare(["POST /api/v2/workflows", "POST /api/v1/connections", "GET /api/v1/connections"]);
 
@@ -275,11 +276,12 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
 
     test(
       `${subject.name}: a malformed ${malformed.field} is refused before the connection is looked up, with the bundle's own copy`,
-      { tag: ["@api", "@integrations"] },
+      { tag: ["@stable", "@api", "@integrations"] },
       async ({ request, apiCoverage }) => {
-        // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
-        // correct contract. When this reports "expected to fail, but passed", the fix has landed:
-        // remove test.fail() and restore @stable as #2625 describes.
+        // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+        // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+        // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+        // "expected to fail, but passed": #2625 then deletes this line and the block.
         test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
         apiCoverage.declare(["POST /api/v2/workflows"]);
         const values = { ...subject.wellFormed, [malformed.field]: malformed.value };
@@ -295,11 +297,12 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
 
   test(
     "WhatsApp: a malformed recipient is refused before the connection is looked up, as a plain error with no integration code",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
-      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
-      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
-      // remove test.fail() and restore @stable as #2625 describes.
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+      // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+      // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+      // "expected to fail, but passed": #2625 then deletes this line and the block.
       test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       apiCoverage.declare(["POST /api/v2/workflows"]);
       const subject = action("whatsapp");
@@ -316,11 +319,12 @@ test.describe("Connections API — the nine 1.14 providers' actions at run time"
 
   test(
     "Confluence: an unconfigured approved-space setting stops the action before its connection is looked up",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
-      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
-      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
-      // remove test.fail() and restore @stable as #2625 describes.
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). A component error is reported
+      // as langflow.warning + RUN_FINISHED, so the run never fails. The run is this test's first action,
+      // so the whole body is declared. The day the fix ships this body passes, Playwright reports
+      // "expected to fail, but passed": #2625 then deletes this line and the block.
       test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       apiCoverage.declare(["POST /api/v2/workflows", "POST /api/v1/connections", "GET /api/v1/connections"]);
       const subject = action("confluence");

@@ -234,12 +234,8 @@ test.describe("SSRF URL validation — allow-list round trip", () => {
   );
 
   test("the refusal surfaces in the editor as an error, not a silent empty result",
-    { tag: ["@regression", "@components"] },
+    { tag: ["@stable", "@regression", "@components"] },
     async ({ page, request }) => {
-      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
-      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
-      // remove test.fail() and restore @stable as #2625 describes.
-      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       // The run is MEANT to fail: declare both so the fixture's advisory logs stay
       // trustworthy for every other spec (#1084/#1162).
       (page as any).allowFlowErrors();
@@ -257,6 +253,12 @@ test.describe("SSRF URL validation — allow-list round trip", () => {
           timeout: 30000,
         });
       });
+
+      // DECLARED FAILING from here on: LE-3587, owned by #2625 (hand-off of #2622). A component error
+      // is reported as langflow.warning + RUN_FINISHED, so the run never fails. Everything above runs
+      // undeclared, so a broken setup still reddens the test. The day the fix ships this body passes,
+      // Playwright reports "expected to fail, but passed": #2625 then deletes this line and the block.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
 
       await test.step("running the component raises a visible error", async () => {
         await page.getByTestId("button_run_api request").click();
