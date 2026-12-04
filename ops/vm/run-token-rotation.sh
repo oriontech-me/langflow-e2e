@@ -116,6 +116,9 @@ main() {
     *) routine_end failed "the check gave no verdict (exit $rc): $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')" ;;
   esac
   [ "$notify" = "1" ] && ROUTINE_SLACK=always
+  # A green that is posted is the reminder, which asks someone to rotate the token: the
+  # report leads its headline with a warning sign (#2632). A red has its own mark.
+  if [ "$notify" = "1" ] && [ "$status" = "green" ]; then routine_set ATTENTION 1; fi
   routine_end "$status" "$reason"
 }
 
