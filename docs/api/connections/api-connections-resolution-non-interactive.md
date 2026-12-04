@@ -2,7 +2,7 @@
 
 **File:** `tests/tests-automations/regression/api/connections/api-connections-resolution-non-interactive.spec.ts`
 
-**Last validated:** Langflow 1.14.x (`1.14.0.dev26`)
+**Last validated:** Langflow 1.14.x (`1.14.0.dev47`)
 
 Owning issue: #2306 (Dedicated Integrations, batch 2). It reuses the probe from #2296
 (`tests/helpers/integrations/connection-probe.ts`), and its sibling
@@ -46,7 +46,9 @@ handles and prints one line per field. The line is either
 provider. Where each non-interactive path leaves its result:
 
 - **Webhook:** the request answers `202` *"Task started in the background"*. The run's Chat Output is
-  recorded in the owner's `GET /api/v1/monitor/messages?flow_id=…`, about 0.6–1.6 s later.
+  recorded in the owner's `GET /api/v1/monitor/messages?flow_id=…`, about 0.6–1.6 s later. The flow
+  a webhook runs starts at a **Webhook** component instead of the Chat Input (see *The webhook route
+  runs only a flow with a Webhook component*).
 - **HITL:** the job's `GET /api/v2/workflows?job_id=…` lands on `completed` after the resume. Its
   `outputs["ChatOutput-probe"].content` carries the probe lines.
 - **KB ingest:** the resolution runs synchronously in `validate_config`, so the refusal is the response
@@ -111,6 +113,24 @@ provider. Where each non-interactive path leaves its result:
   It is instance-global, so it would take the product default away from every other spec on the
   lane, and from the VM lane, which starts its own instance.
 
+- **The webhook route runs only a flow with a Webhook component (#2616).** langflow-ai/langflow#16013
+  (`fix(security): only run flows with a Webhook component on the webhook route`, first nightly
+  `1.14.0.dev45`; the daily first ran it on `1.14.0.dev46`) answers `404 {"detail":"Flow identifier <id> not found"}`, the same body as a missing
+  flow, when the resolved flow has no node whose `data.type` is `Webhook`. Trigger nodes (Inbound
+  Webhook) do not count. The bare probe chain has none, so all three webhook tests stopped at that 404
+  on the 2026-12-03 daily. The node must also **feed** the probe. A webhook run
+  starts at the Webhook node and builds only what lies downstream of it, plus those vertices'
+  predecessors. `find_start_component_id` in `lfx/graph/graph/utils.py` picks the start among the input
+  vertices by `"webhook"` in the node **id**, ahead of `"chat"` — not by `data.type`, which is what the
+  route's gate reads: with an unconnected Webhook node the route answers
+  `202`, but only that node runs and no probe message is ever recorded (measured on `1.14.0.dev47`). So
+  the flows of tests 1, 4 and 5 are *Webhook → Type Convert → Probe → Chat Output*: the Webhook node
+  replaces the Chat Input, and Type Convert (`message_output`) turns its JSON into the Message the
+  probe's `in_text` takes. The probe ignores its input, so its lines are the same. The Playground build
+  of the same flow builds every node, so each contrast still runs on the very flow the webhook runs.
+  Tests 2 and 3 never call the webhook and keep *Chat Input → Probe → Chat Output*. This is an intended
+  contract change, not a regression: nothing was filed upstream.
+
 ### Recorded, not asserted
 
 - **Trigger push and listener runs** (`trigger_push`, `trigger_listener`) are #2309's, and so is the
@@ -166,7 +186,8 @@ Each user row below carries a sentinel token unique to the run.
 
 **Test 1 (webhook).**
 1. Plant a user row. Its `201` body must read `allow_non_interactive: false`.
-2. Build a probe flow for the user row and the instance row.
+2. Build a webhook probe flow (*Webhook → Type Convert → Probe → Chat Output*) for the user row and
+   the instance row.
 3. The Playground build must resolve **both** (the contrast).
 4. Webhook: the user line must read `denied connection-not-authorized non-interactive-opt-in-required`,
    and the instance line must read `resolved instance <id>`.
@@ -200,7 +221,7 @@ Each user row below carries a sentinel token unique to the run.
 **Test 4 (shadowing).**
 1. Plant a user row.
 2. As the superuser, plant an instance row with the **same name** and `allow_non_interactive: true`.
-3. Build a one-handle probe flow.
+3. Build a one-handle webhook probe flow.
 4. The Playground build must resolve the **user** row's id.
 5. Webhook (the user row's opt-in off): the line must be denied with `non-interactive-opt-in-required`.
    It must not resolve the instance row, whose own flag is on.
@@ -209,7 +230,7 @@ Each user row below carries a sentinel token unique to the run.
 **Test 5 (Slack app-level token).**
 1. Plant a `slack` row with identity `bot` and an `xapp-` sentinel token. Its `201` body must read
    `granted_scopes: ["connections:write"]`.
-2. Build a one-handle probe flow.
+2. Build a one-handle webhook probe flow.
 3. The Playground build must deny it with `connection-not-authorized` and reason `listener-only`.
 4. Turn the opt-in on. Webhook: the same denial.
 
@@ -220,7 +241,7 @@ sentinel token (#1967).
 
 ## Validation criterion *(required)*
 
-All five tests pass three consecutive times at `--retries=0 --workers=1` against `1.13.0.dev47`, and
+All five tests pass three consecutive times at `--retries=0 --workers=1` against `1.14.0.dev47`, and
 once at `--workers=2`. The following hold on every run:
 
 - every PERMIT names the exact planted id and its `owner_kind`;
@@ -258,7 +279,12 @@ the opt-in is off, the other `owner_kind` on the shadowed handle, or the other r
 - `src/backend/base/langflow/api/v1/knowledge_bases.py` — the connector route, hidden from the schema,
   and its typed `403`.
 - `src/backend/base/langflow/api/v2/workflow.py` — `workflow_hitl_v2` on resume.
-- `src/backend/base/langflow/api/v1/endpoints.py` — the webhook route and its `webhook` family.
+- `src/backend/base/langflow/api/v1/endpoints.py` — the webhook route and its `webhook` family, and
+  `get_webhook_auth`, which answers `404` for a flow with no Webhook component (#16013).
+- `src/backend/base/langflow/services/database/models/flow/utils.py` —
+  `get_all_webhook_components_in_flow`, which matches a Webhook component by node `data.type`.
+- `src/lfx/src/lfx/graph/graph/utils.py` — `find_start_component_id`, which starts a run at the
+  Webhook component.
 - `src/lfx/src/lfx/integrations/errors.py` — the reasons and their hints.
 - `tests/helpers/integrations/connection-probe.ts`, `tests/helpers/integrations/connections-owner.ts`,
   `tests/helpers/integrations/create-connection.ts`, `tests/helpers/flows/build-catalog-flow.ts`,

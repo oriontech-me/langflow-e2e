@@ -145,6 +145,36 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
     return flowId;
   }
 
+  /**
+   * Webhook → Type Convert → Probe → Chat Output, for a flow the webhook route runs (#2616).
+   * Since langflow-ai/langflow#16013 (first nightly 1.14.0.dev45) the route answers 404
+   * "Flow identifier … not found" for a flow with no node of type `Webhook`. And a webhook
+   * run starts AT that node (`find_start_component_id` matches "webhook" in the node id, so
+   * the id `Webhook-probe` is chosen) and builds only what lies downstream of it, so the node
+   * must feed the probe: an unconnected one runs alone and the probe never does.
+   * Type Convert turns its JSON into the Message the probe's `in_text` takes. It replaces
+   * the Chat Input; the Playground build of the same flow builds every node, as before.
+   */
+  function webhookProbeFlowSpec(targets: ProbeTarget[]): CatalogFlowSpec {
+    const { nodes, edges } = probeFlowSpec(targets);
+    const [chatInput, ...rest] = nodes;
+    const [fromChatInput, ...restEdges] = edges;
+    expect(chatInput.id, "the probe chain starts at its Chat Input").toBe("ChatInput-probe");
+    expect(fromChatInput.source).toBe(chatInput.id);
+    return {
+      nodes: [
+        { id: "Webhook-probe", type: "Webhook" },
+        { id: "TypeConverter-probe", type: "TypeConverterComponent", selectedOutput: "message_output" },
+        ...rest,
+      ],
+      edges: [
+        { source: "Webhook-probe", output: "output_data", target: "TypeConverter-probe", field: "input_data" },
+        { ...fromChatInput, source: "TypeConverter-probe", output: "message_output" },
+        ...restEdges,
+      ],
+    };
+  }
+
   async function setOptIn(request: APIRequestContext, connection: CreatedConnection, on: boolean): Promise<void> {
     const res = await request.patch(`/api/v1/connections/${connection.id}`, {
       headers: owner.headers,
@@ -215,7 +245,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
 
   test(
     "a webhook run resolves the owner's connection only while the opt-in is on, and the instance connection either way",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare([
         "POST /api/v1/webhook/{flow_id_or_name}",
@@ -227,7 +257,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
       expect(userConnection.connection.allow_non_interactive, "a fresh row's opt-in is off").toBe(false);
       const flowId = await ownerFlow(
         request,
-        probeFlowSpec([
+        webhookProbeFlowSpec([
           { field: "user_connection", handle: `google/${userConnection.name}` },
           { field: "instance_connection", handle: `google/${instanceConnection.name}` },
         ]),
@@ -421,7 +451,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
 
   test(
     "an owned connection shadows an instance connection with the same handle, and a refused one never falls back to it",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare([
         "POST /api/v1/build/{flow_id}/flow",
@@ -447,7 +477,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
       cleanups.push((req) => shadowed.deleteConnection(req));
       expect(shadowed.name, "both rows answer to one handle").toBe(owned.name);
       const target: ProbeTarget = { field: "shared_handle", handle: `google/${owned.name}` };
-      const flowId = await ownerFlow(request, probeFlowSpec([target]), "shadow");
+      const flowId = await ownerFlow(request, webhookProbeFlowSpec([target]), "shadow");
 
       await test.step("Interactive: the handle resolves to the owned row, not the instance row", async () => {
         expect(parseProbeOutput(await buildText(request, flowId)).shared_handle).toEqual(resolvedAs(owned, "user"));
@@ -469,7 +499,7 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
 
   test(
     "a Slack app-level token is refused outside the trigger listener, interactive or not",
-    { tag: ["@api", "@integrations"] },
+    { tag: ["@stable", "@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
       apiCoverage.declare([
         "POST /api/v1/connections",
@@ -487,7 +517,11 @@ test.describe("Connections — a non-interactive caller needs the owner's opt-in
       expect(appToken.connection.granted_scopes, "the server marks the row as an app-level token").toEqual([
         APP_TOKEN_SCOPE,
       ]);
-      const flowId = await ownerFlow(request, probeFlowSpec([{ field: "app_token", handle: `slack/${appToken.name}` }]), "xapp");
+      const flowId = await ownerFlow(
+        request,
+        webhookProbeFlowSpec([{ field: "app_token", handle: `slack/${appToken.name}` }]),
+        "xapp",
+      );
 
       await test.step("Interactive: the Playground build is refused with listener-only", async () => {
         expect(parseProbeOutput(await buildText(request, flowId)).app_token).toEqual(deniedFor("listener-only"));
