@@ -391,8 +391,8 @@ export const DEDICATED_ISSUE_SECTIONS = [
 const DEFAULT_DELIVERABLES = [
   'Root cause confirmed per spec (product regression vs. test/wait-strategy vs. environment), with evidence on the current nightly.',
   'Each spec passes reliably (multiple clean `--retries=0` runs), fixing waits/flow as needed.',
-  '**Quarantine lifted** in the fix PR — remove `test.fixme` **and** restore `@stable`, re-validated per `CONTRIBUTING.md`. *(Nothing to lift if nothing was quarantined.)*',
-  'If the root cause is a **product (Langflow) regression**: recorded as such here, and this issue stays **open** until the upstream fix lands in `langflowai/langflow-nightly:latest` (or the `release-1.x.x` branch), is re-validated there, and `@stable` is restored — not on a test-side mute.',
+  '**Quarantine lifted** in the fix PR — remove `test.fixme` **and** restore `@stable`, re-validated per `CONTRIBUTING.md`. *(Nothing to lift if nothing was quarantined. When the issue closes on a hand-off, the follow-up issue lifts it instead.)*',
+  'If the fix depends on someone outside the team (#2619): handed to the right owner, and this issue closes then — a **Langflow regression** reported on Jira, with the card **key** (`LE-NNNN`, the key only: this repository is public) in the closing comment; an exhausted provider key or another account-level blocker reported to Orion leadership — and a **follow-up issue** opened (`follow-up` + area label, never `daily-failure`/`bug`/`flaky`/`migration-*`) that restores the test once the fix reaches the release branch. Never closed on a test-side mute.',
 ];
 
 /**

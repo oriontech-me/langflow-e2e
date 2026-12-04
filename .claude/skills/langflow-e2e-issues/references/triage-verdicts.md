@@ -45,6 +45,9 @@ Route by the verdict:
   wait for their decision; never silently weaken/adapt the test to accept
   broken behavior.** Typical outcomes the user may pick: report upstream,
   gate the test `expected-fail` referencing the bug, or park the issue.
+  Once it is reported on Jira, the issue closes on that hand-off, citing the
+  card key, and a follow-up issue owns restoring the test when the fix reaches
+  the release branch (`CONTRIBUTING.md`, #2619).
   (Real case: #505 — credential delete→re-add poisons the provider-key cache
   backend-side; the test was redesigned to stop touching the broken surface
   and the bug flagged, not papered over.)

@@ -153,6 +153,17 @@ rate of a flake on the unmodified spec (it refuses a dirty spec file).
   (for #1807, the toggle that had produced 0/10 giving 10/10 on the new image,
   plus the ordering invert — the write absorbing the injected delay instead of
   the read-back).
+- **The usual way out is now the hand-off (#2619).** An issue closes when the
+  work that depends on its owner is done, and for a Langflow regression that is
+  reporting it on Jira. DEBUG evidence may carry `handoff: {jiraKey,
+  followUpIssue}` — the card's key (`LE-NNNN`, the key only: the repository is
+  public) and the follow-up issue that restores the test once the fix reaches
+  the release branch — and `Closes` is then accepted. Both are required, the key
+  must be a bare Jira key, and the follow-up cannot be the issue itself. The
+  follow-up carries `follow-up` + the area label, never `daily-failure`/`bug`/
+  `flaky`/`migration-*`, and names the affected tests as backticked `spec:line`
+  so the `@stable` ownership guard still finds an open owner. Rule in
+  `CONTRIBUTING.md`.
 - **A confirmed `langflow-regression` owes `REGRESSIONS.md` an entry, and it is
   gated.** The ledger's own header calls the row *"a mandatory step"* and names
   the REPORT phase as one of its two owners, but no phase mentioned the file and
