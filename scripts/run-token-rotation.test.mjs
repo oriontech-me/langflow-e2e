@@ -154,6 +154,15 @@ test("remind: the announcement is a green day posted to Slack", () => {
   assert.equal(r.status, 0);
   assert.equal(r.result.STATUS, "green");
   assert.equal(r.report.slack, "always");
+  // The report reads this field to lead the headline with a warning sign (#2632).
+  assert.equal(r.result.ATTENTION, "1");
+});
+
+test("only the reminder asks for attention: a silent green and a red do not (#2632)", () => {
+  const silent = rotation("check", { secrets: WEEKLY, verdict: { status: "green", notify: 0, reason: "renewed" } });
+  assert.equal(silent.result.ATTENTION, undefined);
+  const red = rotation("check", { secrets: WEEKLY, verdict: { status: "red", notify: 1, reason: "the token was not renewed" } });
+  assert.equal(red.result.ATTENTION, undefined, "a red has its own mark");
 });
 
 test("a checker that gives no verdict is a failed day, never a silent ok", () => {

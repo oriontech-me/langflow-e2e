@@ -139,6 +139,19 @@ test("Slack: red speaks when asked for red, green only when asked for always, ne
   assert.match(greenPost.body.headline, /^Routine migration: green/);
 });
 
+test("Slack: a result that asks for attention leads with a warning sign; red keeps its cross (#2632)", async () => {
+  const headline = async (result) => {
+    const { fn, calls } = fakeFetch({ [`GET ${ISSUES}?`]: [200, []] });
+    await deliverVerdict(result, { ...ENV, ROUTINE_ISSUE: "0", ROUTINE_SLACK: "always" }, { fetchFn: fn });
+    return calls.find((c) => c.url === ENV.SLACK_WEBHOOK_URL).body.headline;
+  };
+  assert.equal(await headline({ ...GREEN, ATTENTION: "1" }), "⚠️ Routine migration: green (2026-10-08)");
+  assert.equal(await headline({ ...RED, ATTENTION: "1" }), "❌ Routine migration: red (2026-10-06)");
+  // Only the exact flag: an empty or other value is not a request to act.
+  assert.equal(await headline({ ...GREEN, ATTENTION: "" }), "Routine migration: green (2026-10-08)");
+  assert.equal(await headline({ ...GREEN, ATTENTION: "0" }), "Routine migration: green (2026-10-08)");
+});
+
 test("the Slack post links the issue it opened, so the two views of one red point at each other", async () => {
   const { fn, calls } = fakeFetch({ [`GET ${ISSUES}?`]: [200, []], [`POST ${ISSUES}`]: [201, { html_url: "https://x/issues/5" }] });
   await deliverVerdict(RED, ENV, { fetchFn: fn });

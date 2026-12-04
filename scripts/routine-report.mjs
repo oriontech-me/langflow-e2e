@@ -184,8 +184,11 @@ export async function deliverVerdict(result, env, { fetchFn = fetch, detail = ""
       errors.push("slack: SLACK_WEBHOOK_URL is not set");
     } else {
       // A red leads with a cross mark, so it reads as bad news at a glance among the
-      // channel's posts; a green (only under `always`) stays plain.
-      const mark = status === "red" ? "❌ " : "";
+      // channel's posts. A result that asks someone to act (ATTENTION=1, set by the
+      // routine, e.g. the weekly token reminder) leads with a warning sign; the cross
+      // wins over it. Any other green (only under `always`) stays plain, so a routine
+      // that posts an informational green does not read as an alert (#2632).
+      const mark = status === "red" ? "❌ " : result.ATTENTION === "1" ? "⚠️ " : "";
       const headline = `${mark}Routine ${routine}: ${status} (${dayOf(result.STARTED)})`;
       const body = `${result.REASON || ""}${issueUrl ? `\nIssue: ${issueUrl}` : ""}`;
       try {
