@@ -1,6 +1,6 @@
 # MCP Client – Gemini Tool-Calling Regression (#440)
 
-**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev39`, #2576)
+**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev47`, #2617)
 **Tracking issue:** oriontech-me/langflow-e2e #858 · **Upstream bug:** langflow-ai/langflow #440
 **Fixed product defect:** #2176, filed upstream as
 [LE-2919](https://datastax.jira.com/browse/LE-2919) and fixed by
@@ -103,6 +103,17 @@ check encodes the expected #440 state.
 > Google key (`gemini-flash-latest`), 5/5 clean with `--workers=1 --retries=0`,
 > each persisted reply equal to the full `echo` tool output, with a
 > force-failure of steps 9 and 10. `@stable` came back with no test-side change.
+>
+> **Quarantined and restored under #2617.** The VM daily failed step 9 on its first
+> attempt on 2026-11-25 (`1.14.0.dev38`) and 2026-12-03 (`1.14.0.dev46`), the retry
+> passing both times, with the reply cut at `"Echo: hello m"` again. PR #2618 removed
+> `@stable` and added `test.fixme`. This time the cause is the provider, not
+> Langflow: Google's content filter stops the answer just before `cp` (see *Provider
+> content filter*). The payload is now `hello world`, step 9's message names the
+> stop reason, and the test was re-validated on `1.14.0.dev47` with a live Google key
+> and tracing on: 5/5 clean with `--workers=1 --retries=0`, with a force-failure of
+> steps 9 and 10. The forced step-9 failure printed each LLM call's `finish_reason`
+> (`STOP`) read from the trace.
 
 ---
 
@@ -129,26 +140,34 @@ check encodes the expected #440 state.
    On timeout the test fails naming the last state read (`no-mcp-node`,
    `tool-mode-off`, `no-edge-to-agent-tools`), and the prompt is never sent
    (#2576, the same race #2541 fixed in `mcp-client-agent.spec.ts`).
-7. Open Playground and send `"Use the 'echo' tool to echo: hello mcp (<nonce>)"`
+7. Open Playground and send `"Use the 'echo' tool to echo: hello world (<nonce>)"`
    (atomic set-value + send, per the #226 prefill-race hardening).
 8. The atomic send runs inside `sendAndAwaitPlaygroundTurn` (`send` option), which
    waits for the turn to mount and `button-stop` to clear; then poll `GET /api/v1/monitor/messages` until the
    agent turn for this session (keyed by the nonce) is persisted.
 9. Assert (pipeline ran): the final reply contains the echoed payload
-   (`hello mcp`). When it does not, the failure message must say why. It
+   (`hello world`). When it does not, the failure message must say why. It
    carries the persisted reply, the `echo` tool output persisted in the same
    message's `tool_use` block, and whether the reply is a strict prefix of that
    output. A strict prefix is the #2176 signature, and the message names it as
    such. It also carries, for each LLM call of the session, the text the call
-   returned and the `model_name` it reported. Both come from the `llm` spans of
+   returned, the `model_name` it reported and the `finish_reason` it ended on. All
+   three come from the `llm` spans of
    the native trace (`GET /api/v1/monitor/traces?flow_id=…&session_id=…`, then
    `/traces/{id}`), read before teardown deletes the flow. Traces cascade with
    the flow. An LLM text that holds the payload beside a persisted reply that
    does not proves the text was lost inside Langflow. A `model_name` without
-   `gemini-3` points at the trigger described below. On an instance with
+   `gemini-3` points at the trigger described below. A call that ended on a
+   content-filter reason (`PROHIBITED_CONTENT`, `SAFETY`, `BLOCKLIST`, `SPII`,
+   `RECITATION`) is named. When no LLM call returned the payload, it is named as
+   the provider's filter cutting the answer, and the strict-prefix line no longer
+   blames Langflow. When another call did return the payload (say, a filtered
+   pre-tool round), the filter does not explain the reply, and the #2176 line stays.
+   A `finish_reason` the trace did not record prints as `<unknown>`; one recorded
+   as a non-string prints as written and is never read as a filter. On an instance with
    tracing off there are no spans, and the message says so instead of
    omitting the line. The diagnostic adds evidence to the failure and never
-   changes the verdict: the assertion is the same `toMatch(/hello mcp/i)`.
+   changes the verdict: the assertion is the same `toMatch(/hello world/i)`.
 10. Assert (**the #440 fix**): the count of persisted `tool_use` blocks named
    `/echo/i` for the session is **> 0** — Gemini invoked the `echo` MCP tool.
 
@@ -156,7 +175,7 @@ check encodes the expected #440 state.
 
 ## Validation criterion *(required)*
 
-- **#440 fixed (current):** step 9 passes (a reply with `hello mcp` is produced)
+- **#440 fixed (current):** step 9 passes (a reply with `hello world` is produced)
   **and** step 10's `echoToolUseCount > 0` holds → the test **passes**, proving
   Gemini invoked the `echo` MCP tool. A false pass is prevented by step 9 (the
   persisted reply proves the agent completed a turn) and by the loud setup asserts
@@ -174,12 +193,44 @@ check encodes the expected #440 state.
   tool-calling has regressed to the #440 state.
 - **If the #2176 defect returns** (fixed in `1.13.0.dev37`): the persisted reply is a strict prefix of the
   `echo` tool output. The observed case was `"Echo: hello m"` against
-  `"Echo: hello mcp (<nonce>)"`. Step 9 **fails**, never passes, and its message
+  `"Echo: hello mcp (<nonce>)"`, from before the payload changed under #2617; with
+  `hello world` the cut would look different. Step 9 **fails**, never passes, and its message
   names the #2176 signature with the observables from step 9: the persisted
   reply, the tool output, and each LLM call's text and `model_name`. A failure
   of step 9 that is **not** a strict prefix is reported as a different cause.
+- **If the provider's content filter cuts the answer** (#2617): step 9 **fails**,
+  and its message names the LLM call that ended on the filter's `finish_reason`.
+  The failure is the provider's, so it is never read as #440 or #2176.
 
 ---
+
+## Provider content filter (#2617)
+
+With the payload `hello mcp`, Gemini sometimes stops its final answer at
+`"Echo: hello m"`. The stop is the model's own. Measured on 2026-12-04, from inside
+the `1.14.0.dev47` image (its `langchain-google-genai` and `langchain-core 1.5.1`),
+calling the API directly with no Langflow in the path:
+
+| Payload | Second round, streamed | Cut at `"Echo: hello m"` | `finish_reason` of the cut ones |
+|---|---|---|---|
+| `hello mcp` | 60 | 3 | `PROHIBITED_CONTENT` |
+| `hello world` | 60 | 0 | (all `STOP`) |
+
+Each cut stream sent one text chunk, `"Echo: hello m"`, then empty chunks, with
+`output_tokens` of 17–20. That is the filter firing on the next token, which also
+explains why the cut lands on the same character every time. The daily failures of
+2026-11-25 and 2026-12-03 match it: their `llm` span already held
+`"Echo: hello m"` (model `gemini-3.8-flash`), and `langchain-core`'s chunk merge
+was checked to keep every text piece. 3 of 60 against 0 of 60 is weak evidence on
+its own. The `finish_reason` is what names the cause, and the new payload is the
+mitigation. If the filter fires on another payload, step 9's message says so.
+
+One link is measured only in part. The `llm` span of the Langflow trace does carry
+`generation_info.finish_reason` (`STOP` on both calls of a clean run on
+`1.14.0.dev47`), and the direct measurement read `PROHIBITED_CONTENT` through the
+same `langchain-google-genai` the image ships. A filtered answer read back from a
+Langflow trace has not been observed yet, because the cut could not be produced on
+demand inside a spec run.
 
 ## Known product defect (#2176, LE-2919) — fixed in `1.13.0.dev37`
 
@@ -224,9 +275,10 @@ tool call, and tracing on and off. The trigger is intermittent and comes from th
 provider. That is why step 9 records each LLM call's text and `model_name`
 when it fails: the next occurrence then carries its own evidence.
 
-**Ruled out by measurement:** the test reading early (the persisted text was the
-same right after the turn and 8 s later), model-side truncation (the tool input
-and the model output were complete in every run), event loss on the v2 stream
+**Ruled out by measurement under #2176:** the test reading early (the persisted
+text was the same right after the turn and 8 s later), model-side truncation (the
+tool input and the model output were complete in every run; #2617 later found a
+model-side stop, see *Provider content filter*), event loss on the v2 stream
 (the queue fails loudly on overflow), and a library-version difference between
 lanes.
 

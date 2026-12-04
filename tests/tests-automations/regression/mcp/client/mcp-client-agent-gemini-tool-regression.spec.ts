@@ -60,7 +60,10 @@ const MCP_JSON_CONFIG = JSON.stringify({
 });
 
 const PROVIDER = "google" as const;
-const ECHO_PAYLOAD = "hello mcp";
+// Not "hello mcp" (#2617): Google's content filter ended Gemini's answer at
+// "Echo: hello m" with finish_reason PROHIBITED_CONTENT on 3 of 60 direct API
+// calls, and on 0 of 60 with this payload. See the spec doc's "Provider content filter".
+const ECHO_PAYLOAD = "hello world";
 
 let createdFlowId: string | undefined;
 
@@ -157,9 +160,11 @@ test.describe(`MCP Client – Gemini tool regression (#440) [${PROVIDER} / ${gem
   // text (LE-2919). langflow-ai/langflow#15650 fixed it in 1.13.0.dev37, and
   // `@stable` was restored under #2176 with no test-side change. Step 9 (spec doc numbering) still
   // names the cause if the defect returns. See the spec doc's "Known product defect".
-  // Quarantined for #2617 (recurrent flake: the Gemini reply comes back truncated,
-  // 2026-11-25 and 2026-12-03). Lifting it (remove test.fixme + restore @stable) is #2617's deliverable.
-  test.fixme(
+  // Quarantined for #2617 and lifted there. The VM daily cut the reply at "Echo: hello m"
+  // again on 2026-11-25 and 2026-12-03, and this time the provider did it: Google's
+  // content filter ended the answer with finish_reason PROHIBITED_CONTENT. The payload
+  // changed (see ECHO_PAYLOAD), and step 9 now names a content-filter stop.
+  test(
     "Gemini invokes the echo MCP tool (regression for fixed upstream #440)",
     // `@stable` was auto-removed by the daily of 2026-08-10 (commit c954cd9, run
     // 31373880200) on a failure that never ran this test: the shard's own
@@ -169,7 +174,7 @@ test.describe(`MCP Client – Gemini tool regression (#440) [${PROVIDER} / ${gem
     // the source — the catalog is now frozen per run, see
     // `helpers/provider-setup/catalog-snapshot.ts` (#1386) — and the assertion itself
     // re-validated 3/3 with `--retries=0` on 1.12.0.dev22 with google configured.
-    { tag: ["@mcp", "@agents", "@regression", "@model-provider"] },
+    { tag: ["@mcp", "@agents", "@regression", "@model-provider", "@stable"] },
     async ({ page, request }) => {
       test.skip(!!skipReason, skipReason ?? "");
       test.skip(
