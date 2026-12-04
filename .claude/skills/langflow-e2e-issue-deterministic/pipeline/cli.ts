@@ -23,7 +23,7 @@ import {
   checkCiVerdict, symptomsOwnedElsewhere, checkFinalGreenCoverage, finalGreenTargets,
   resolveClassification, checkRegressionLedger, LEDGER_FILE,
 } from './gates.ts'
-import type { UpstreamFixRecord } from './gates.ts'
+import type { HandoffRecord, UpstreamFixRecord } from './gates.ts'
 import { summarizeRunArtifact } from './artifacts.ts'
 import { instructionFor } from './instructions.ts'
 
@@ -561,6 +561,9 @@ async function gateFor(s: PipelineState, step: Phase, evidence: Record<string, u
           upstreamFixValidated: (
             s.steps?.DEBUG?.evidence as { upstreamFixValidated?: UpstreamFixRecord } | undefined
           )?.upstreamFixValidated,
+          // Or the hand-off (#2619): the defect reported on Jira and a follow-up
+          // issue owning the restore, which ends the owner's part of the work.
+          handoff: (s.steps?.DEBUG?.evidence as { handoff?: HandoffRecord } | undefined)?.handoff,
         }))
         // `evidence` is the payload being recorded by THIS call; `rec.evidence`
         // is what a previous attempt left behind. Reading the stale one meant a

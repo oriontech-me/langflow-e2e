@@ -306,6 +306,73 @@ test('the upstream-fix record changes nothing for a non-regression verdict (#180
   assert.match(problems[0], /missing "Closes #1807"/)
 })
 
+// #2619: an issue closes when the work that depends on its owner is done. For a
+// Langflow regression that is the hand-off: the defect reported on Jira, and a
+// follow-up issue owning the restore once the fix reaches the release branch.
+// The time the upstream fix takes is then not counted against the owner.
+
+test('a langflow-regression PR MAY close its issue once the hand-off is recorded (#2619)', () => {
+  for (const followUpIssue of [2620, '2620', '#2620', 'Langflow/e2e-qa#41', 'Langflow/e2e-qa#2616']) {
+    const problems = checkPrReadiness({
+      branch: 'fix/issue-2616-webhook-404', prBody: 'Closes #2616\n## Problem',
+      issue: 2616, isWave: false, labels: [], verdict: REGRESSION,
+      handoff: { jiraKey: 'LE-3571', followUpIssue },
+    })
+    assert.deepEqual(problems, [], `follow-up ${JSON.stringify(followUpIssue)} should satisfy the gate`)
+  }
+})
+
+test('an INCOMPLETE or malformed hand-off does not lift the refusal (#2619)', () => {
+  // The load-bearing half: a key with no follow-up drops the restore, a follow-up
+  // with no key is a hand-off nobody received, and the issue cannot be its own
+  // follow-up.
+  for (const bad of [
+    {},
+    { jiraKey: 'LE-3571' },
+    { followUpIssue: 2620 },
+    { jiraKey: '   ', followUpIssue: 2620 },
+    { jiraKey: 'le-3571', followUpIssue: 2620 },
+    { jiraKey: 'LE-3571 (reported)', followUpIssue: 2620 },
+    { jiraKey: 'https://example.atlassian.net/browse/LE-3571', followUpIssue: 2620 },
+    { jiraKey: 'LE-0', followUpIssue: 2620 },
+    { jiraKey: 'LE-3571', followUpIssue: 2616 },
+    { jiraKey: 'LE-3571', followUpIssue: '#2616' },
+    { jiraKey: 'LE-3571', followUpIssue: 0 },
+    { jiraKey: 'LE-3571', followUpIssue: 'see the follow-up' },
+    { jiraKey: 'LE-3571', followUpIssue: 'other/repo#41' },
+  ]) {
+    const problems = checkPrReadiness({
+      branch: 'fix/issue-2616-webhook-404', prBody: 'Closes #2616\n## Problem',
+      issue: 2616, isWave: false, labels: [], verdict: REGRESSION,
+      handoff: bad as never,
+    })
+    assert.equal(problems.length, 1, JSON.stringify(bad))
+    assert.match(problems[0], /Closes #2616/)
+    assert.match(problems[0], /handoff: \{jiraKey, followUpIssue\}/)
+  }
+})
+
+test('a recorded hand-off does not FORCE the close — a reference still passes (#2619)', () => {
+  const problems = checkPrReadiness({
+    branch: 'fix/issue-2616-webhook-404', prBody: 'Refs #2616\n## Problem',
+    issue: 2616, isWave: false, labels: [], verdict: REGRESSION,
+    handoff: { jiraKey: 'LE-3571', followUpIssue: 2620 },
+  })
+  assert.deepEqual(problems, [])
+})
+
+test('the hand-off record changes nothing for a non-regression verdict (#2619)', () => {
+  // A test-defect issue depends only on us: it closes with its fix PR, and the
+  // record must not become a second way to satisfy an unrelated rule.
+  const problems = checkPrReadiness({
+    branch: 'fix/issue-2616-x', prBody: 'no closes at all',
+    issue: 2616, isWave: false, labels: [], verdict: 'test-defect',
+    handoff: { jiraKey: 'LE-3571', followUpIssue: 2620 },
+  })
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /missing "Closes #2616"/)
+})
+
 test('a langflow-regression PR still needs SOME reference to its issue (#1759)', () => {
   const problems = checkPrReadiness({
     branch: 'fix/issue-1759-flows-crud', prBody: '## Problem\nno reference at all',
