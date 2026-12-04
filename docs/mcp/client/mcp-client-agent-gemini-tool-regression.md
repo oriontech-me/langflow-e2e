@@ -110,7 +110,10 @@ check encodes the expected #440 state.
 > `@stable` and added `test.fixme`. This time the cause is the provider, not
 > Langflow: Google's content filter stops the answer just before `cp` (see *Provider
 > content filter*). The payload is now `hello world`, step 9's message names the
-> stop reason, and the test was re-validated on `1.14.0.dev47` with a live Google key.
+> stop reason, and the test was re-validated on `1.14.0.dev47` with a live Google key
+> and tracing on: 5/5 clean with `--workers=1 --retries=0`, with a force-failure of
+> steps 9 and 10. The forced step-9 failure printed each LLM call's `finish_reason`
+> (`STOP`) read from the trace.
 
 ---
 
@@ -156,8 +159,12 @@ check encodes the expected #440 state.
    does not proves the text was lost inside Langflow. A `model_name` without
    `gemini-3` points at the trigger described below. A call that ended on a
    content-filter reason (`PROHIBITED_CONTENT`, `SAFETY`, `BLOCKLIST`, `SPII`,
-   `RECITATION`) is named as the provider's filter cutting the answer, and then the
-   strict-prefix line no longer blames Langflow. On an instance with
+   `RECITATION`) is named. When no LLM call returned the payload, it is named as
+   the provider's filter cutting the answer, and the strict-prefix line no longer
+   blames Langflow. When another call did return the payload (say, a filtered
+   pre-tool round), the filter does not explain the reply, and the #2176 line stays.
+   A `finish_reason` the trace did not record prints as `<unknown>`; one recorded
+   as a non-string prints as written and is never read as a filter. On an instance with
    tracing off there are no spans, and the message says so instead of
    omitting the line. The diagnostic adds evidence to the failure and never
    changes the verdict: the assertion is the same `toMatch(/hello world/i)`.
@@ -186,7 +193,8 @@ check encodes the expected #440 state.
   tool-calling has regressed to the #440 state.
 - **If the #2176 defect returns** (fixed in `1.13.0.dev37`): the persisted reply is a strict prefix of the
   `echo` tool output. The observed case was `"Echo: hello m"` against
-  `"Echo: hello mcp (<nonce>)"`. Step 9 **fails**, never passes, and its message
+  `"Echo: hello mcp (<nonce>)"`, from before the payload changed under #2617; with
+  `hello world` the cut would look different. Step 9 **fails**, never passes, and its message
   names the #2176 signature with the observables from step 9: the persisted
   reply, the tool output, and each LLM call's text and `model_name`. A failure
   of step 9 that is **not** a strict prefix is reported as a different cause.
@@ -216,6 +224,13 @@ explains why the cut lands on the same character every time. The daily failures 
 was checked to keep every text piece. 3 of 60 against 0 of 60 is weak evidence on
 its own. The `finish_reason` is what names the cause, and the new payload is the
 mitigation. If the filter fires on another payload, step 9's message says so.
+
+One link is measured only in part. The `llm` span of the Langflow trace does carry
+`generation_info.finish_reason` (`STOP` on both calls of a clean run on
+`1.14.0.dev47`), and the direct measurement read `PROHIBITED_CONTENT` through the
+same `langchain-google-genai` the image ships. A filtered answer read back from a
+Langflow trace has not been observed yet, because the cut could not be produced on
+demand inside a spec run.
 
 ## Known product defect (#2176, LE-2919) — fixed in `1.13.0.dev37`
 
