@@ -233,10 +233,13 @@ test.describe("SSRF URL validation — allow-list round trip", () => {
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme("the refusal surfaces in the editor as an error, not a silent empty result",
+  test("the refusal surfaces in the editor as an error, not a silent empty result",
     { tag: ["@regression", "@components"] },
     async ({ page, request }) => {
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
+      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
+      // remove test.fail() and restore @stable as #2625 describes.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       // The run is MEANT to fail: declare both so the fixture's advisory logs stay
       // trustworthy for every other spec (#1084/#1162).
       (page as any).allowFlowErrors();

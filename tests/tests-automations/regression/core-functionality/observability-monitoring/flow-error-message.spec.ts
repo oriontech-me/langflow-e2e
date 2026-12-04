@@ -55,11 +55,14 @@ test.afterEach(async ({ request }) => {
 //
 // Re-validated for #1504 on nightly 1.13.0.dev5: 12/12 with three workers driving
 // one backend, plus a force-fail on the "URL cannot be empty" assertion.
-// Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-test.fixme(
+test(
   "a misconfigured flow surfaces an appropriate build-error message",
   { tag: ["@release", "@components", "@observability"] },
   async ({ page }) => {
+    // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
+    // correct contract. When this reports "expected to fail, but passed", the fix has landed:
+    // remove test.fail() and restore @stable as #2625 describes.
+    test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
     trackCreatedFlows(page);
     // The build failure below is intentional — without this the fixture's
     // flow-error monitor would fail the test on the backend error itself.

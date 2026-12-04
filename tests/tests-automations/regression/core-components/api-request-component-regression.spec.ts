@@ -322,10 +322,13 @@ test("API Request component — inspector fields accept configured values",
   },
 );
 
-// Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-test.fixme("API Request component — invalid URL is accepted by field and run shows error notification",
+test("API Request component — invalid URL is accepted by field and run shows error notification",
   { tag: ["@regression", "@components"] },
   async ({ page }) => {
+    // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
+    // correct contract. When this reports "expected to fail, but passed", the fix has landed:
+    // remove test.fail() and restore @stable as #2625 describes.
+    test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
     // Invalid URLs are accepted by the input field but rejected by the Pydantic HttpUrl
     // validator on run — the component must not crash on either action.
     (page as any).allowFlowErrors();

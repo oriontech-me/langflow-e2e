@@ -119,11 +119,14 @@ test(
 // Error path — run without connections
 // =============================================================================
 
-// Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-test.fixme(
+test(
   "Loop component — run without connections shows build failed notification",
   { tag: ["@release", "@components"] },
   async ({ page }) => {
+    // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
+    // correct contract. When this reports "expected to fail, but passed", the fix has landed:
+    // remove test.fail() and restore @stable as #2625 describes.
+    test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
     // The Loop component requires at least an `inputs` connection to execute.
     // Running it standalone (no connections) is an expected error path —
     // the component must show a build-failed notification and NOT crash.

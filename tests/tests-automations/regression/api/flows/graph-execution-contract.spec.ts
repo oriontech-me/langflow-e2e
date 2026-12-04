@@ -330,11 +330,14 @@ test.describe("Graph execution contract — order, partial failure, skipped bran
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "a failing run's AG-UI stream ends at RUN_ERROR, with no RUN_FINISHED after it",
     { tag: ["@api", "@regression", "@playground"] },
     async ({ request, apiCoverage }) => {
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
+      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
+      // remove test.fail() and restore @stable as #2625 describes.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       apiCoverage.declare([WORKFLOWS_OP]);
 
       // Root -> X(raise) ; Root -> S(slow) -> T. S is still building when X

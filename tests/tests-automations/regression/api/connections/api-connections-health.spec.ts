@@ -121,11 +121,14 @@ test.describe("Connections — health after creation, and what a pasted Slack to
     return { error: errors[0], body };
   }
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "a run refused for an expired credential marks the connection expired and unhealthy, with no health check, while a run refused for a missing scope leaves its connection as it was",
     { tag: ["@api", "@integrations"] },
     async ({ request, apiCoverage }) => {
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
+      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
+      // remove test.fail() and restore @stable as #2625 describes.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       apiCoverage.declare(["POST /api/v1/connections", "GET /api/v1/connections", "POST /api/v2/workflows"]);
       const expiredToken = sentinel("expired");
       const narrowToken = sentinel("narrow");

@@ -944,8 +944,7 @@ test.describe("Connections — the saved-flow contract", () => {
     },
   );
 
-  // Quarantined for #2622: a component error is reported as langflow.warning + RUN_FINISHED on 1.14.0.dev47.
-  test.fixme(
+  test(
     "the Playground and the trace view show the provider's refusal, not the token",
     {
       tag: [
@@ -956,6 +955,10 @@ test.describe("Connections — the saved-flow contract", () => {
       ],
     },
     async ({ page, request }) => {
+      // DECLARED FAILING: LE-3587, owned by #2625 (hand-off of #2622). The assertions below are the
+      // correct contract. When this reports "expected to fail, but passed", the fix has landed:
+      // remove test.fail() and restore @stable as #2625 describes.
+      test.fail(true, "Langflow regression LE-3587 (#2625): a component error is reported as langflow.warning + RUN_FINISHED, with no RUN_ERROR and no build-failure notice");
       // The run fails at the provider on purpose; the gate would otherwise fail the test.
       (page as PageWithErrorHooks).allowFlowErrors();
       const { connection, sentinels } = await providerBoundConnection(
