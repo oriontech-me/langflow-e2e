@@ -94,10 +94,19 @@ export function describeAgentReplyLoss(input: {
     }
 
     const llm = input.llm;
-    const calls = llm && typeof llm === "object" && llm.available && Array.isArray(llm.calls) ? llm.calls : [];
+    // A malformed entry is kept as an empty call, so it is printed as unreadable
+    // instead of throwing and losing every line above.
+    const calls: LlmCall[] = (
+      llm && typeof llm === "object" && llm.available && Array.isArray(llm.calls) ? llm.calls : []
+    ).map((call) => (call && typeof call === "object" ? call : { text: null, model: null, finishReason: null }));
+    const llmHasPayload = calls.some((c) => typeof c.text === "string" && input.payload.test(c.text));
     const filtered = calls
-      .map((call, i) => ({ index: i + 1, reason: call?.finishReason }))
+      .map((call, i) => ({ index: i + 1, reason: call.finishReason }))
       .filter((c): c is { index: number; reason: string } => isContentFilterReason(c.reason));
+    // The filter explains a short reply only when no call returned the payload. A
+    // filtered call beside one that returned it (say, the pre-tool round) does not,
+    // and then a short reply is still Langflow's to answer for (#2176).
+    const providerCut = filtered.length > 0 && !llmHasPayload;
 
     const trimmed = reply.trim();
     if (trimmed === "") {
@@ -105,7 +114,7 @@ export function describeAgentReplyLoss(input: {
         "persisted reply is empty: the #2176 mechanism can produce it (string chunks followed by a " +
           "signed empty dict), and so can a read taken before the turn ended (#2095)",
       );
-    } else if (outputs.some((o) => o.startsWith(trimmed) && o.trim() !== trimmed) && filtered.length > 0) {
+    } else if (outputs.some((o) => o.startsWith(trimmed) && o.trim() !== trimmed) && providerCut) {
       lines.push(
         "the persisted reply is a strict prefix of the echo tool output, but the provider's content " +
           "filter ended the answer (see below): Langflow persisted what the model sent, so this is not " +
@@ -128,24 +137,26 @@ export function describeAgentReplyLoss(input: {
       lines.push("LLM calls unavailable: no trace reading was taken");
     } else if (!llm.available) {
       lines.push(`LLM calls unavailable: ${llm.reason}`);
-    } else if (llm.calls.length === 0) {
+    } else if (calls.length === 0) {
       lines.push("LLM calls: the native trace had no llm span for this session");
     } else {
-      llm.calls.forEach((call, i) => {
+      calls.forEach((call, i) => {
         lines.push(
-          `LLM call ${i + 1}: model ${call.model ?? "<unknown>"}, ` +
+          `LLM call ${i + 1}: model ${typeof call.model === "string" ? call.model : "<unknown>"}, ` +
             `finish_reason ${typeof call.finishReason === "string" && call.finishReason !== "" ? call.finishReason : "<unknown>"}, ` +
-            `text ${call.text === null ? "<unreadable>" : quote(call.text)}`,
+            `text ${typeof call.text === "string" ? quote(call.text) : "<unreadable>"}`,
         );
       });
       for (const { index, reason } of filtered) {
         lines.push(
-          `provider content filter: LLM call ${index} ended on finish_reason ${reason}. The provider ` +
-            "cut the answer, not Langflow (#2617)",
+          providerCut
+            ? `provider content filter: LLM call ${index} ended on finish_reason ${reason}. The provider ` +
+                "cut the answer, not Langflow (#2617)"
+            : `provider content filter: LLM call ${index} ended on finish_reason ${reason}, but another ` +
+                "LLM call returned the payload, so the filter does not explain the reply",
         );
       }
       const replyHasPayload = input.payload.test(reply);
-      const llmHasPayload = llm.calls.some((c) => c.text !== null && input.payload.test(c.text));
       if (llmHasPayload && !replyHasPayload) {
         lines.push(
           "an LLM call returned the payload but the persisted reply lacks it: the text was lost " +
@@ -154,7 +165,7 @@ export function describeAgentReplyLoss(input: {
       } else if (!llmHasPayload && trimmed !== "") {
         lines.push("the model itself returned no text holding the payload: the loss is not Langflow's");
       }
-      for (const model of new Set(llm.calls.map((c) => c.model).filter((m): m is string => !!m))) {
+      for (const model of new Set(calls.map((c) => c.model).filter((m): m is string => typeof m === "string" && m !== ""))) {
         if (!/gemini-3/i.test(model)) {
           lines.push(
             `served model ${model} is not a Gemini 3 model: langchain-google-genai switches between ` +
@@ -237,7 +248,14 @@ function readLlmSpan(span: { outputs?: unknown; modelName?: unknown }): LlmCall 
   return {
     text: typeof text === "string" ? text : null,
     model: typeof served === "string" && served !== "" ? served : requested,
-    finishReason: typeof finish === "string" && finish !== "" ? finish : null,
+    // A non-string value (a numeric enum, say) is kept as written, so it is printed
+    // instead of passing for an absent field. It is never read as a filter reason.
+    finishReason:
+      typeof finish === "string" && finish !== ""
+        ? finish
+        : typeof finish === "number" || typeof finish === "boolean"
+          ? String(finish)
+          : null,
   };
 }
 

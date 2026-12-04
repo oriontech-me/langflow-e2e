@@ -406,13 +406,46 @@ test("a content-filter reason is named even when the reply is not a prefix of th
   assert.match(message, /provider content filter: LLM call 1 ended on finish_reason SAFETY/);
 });
 
-test("describeAgentReplyLoss never throws on hostile call entries", () => {
-  assert.doesNotThrow(() =>
-    describeAgentReplyLoss({
-      replyText: "Echo: hello m",
-      payload: PAYLOAD,
-      toolOutputs: [FULL],
-      llm: { available: true, calls: [null, { finishReason: 42 }] as unknown as [] },
-    }),
-  );
+test("hostile call entries are printed as unreadable and keep every other line", () => {
+  const message = describeAgentReplyLoss({
+    replyText: "Echo: hello m",
+    payload: PAYLOAD,
+    toolOutputs: [FULL],
+    llm: { available: true, calls: [null, { finishReason: 42 }] as unknown as [] },
+  });
+  assert.match(message, /^persisted reply: "Echo: hello m"/);
+  assert.match(message, /echo tool output:/);
+  assert.match(message, /LLM call 1: model <unknown>, finish_reason <unknown>, text <unreadable>/);
+  assert.match(message, /LLM call 2: model <unknown>, finish_reason <unknown>, text <unreadable>/);
+  assert.doesNotMatch(message, /diagnosis unavailable/);
+});
+
+test("a filtered call beside one that returned the payload keeps the #2176 signature (#2617 review)", () => {
+  // The pre-tool round ended on a filter reason, the answer round returned the
+  // full payload, and the persisted reply still lost its tail: Langflow's loss.
+  const message = describeAgentReplyLoss({
+    replyText: "Echo: hello m",
+    payload: PAYLOAD,
+    toolOutputs: [FULL],
+    llm: {
+      available: true,
+      calls: [
+        { text: "", model: "gemini-3.8-flash", finishReason: "SAFETY" },
+        { text: FULL, model: "gemini-3.8-flash", finishReason: "STOP" },
+      ],
+    },
+  });
+  assert.match(message, /^#2176 signature/m);
+  assert.match(message, /lost inside Langflow/);
+  assert.match(message, /LLM call 1 ended on finish_reason SAFETY, but another LLM call returned the payload/);
+  assert.doesNotMatch(message, /not Langflow/);
+  assert.doesNotMatch(message, /not the #2176 signature/);
+});
+
+test("collectLlmCalls keeps a numeric finish_reason as written and never reads it as a filter", () => {
+  const calls = collectLlmCalls({
+    spans: [{ type: "llm", outputs: { generations: [[{ text: "x", generation_info: { finish_reason: 8 } }]] } }],
+  });
+  assert.equal(calls[0].finishReason, "8");
+  assert.equal(isContentFilterReason(calls[0].finishReason), false);
 });
