@@ -2063,7 +2063,7 @@
 
 ### 🟢 Phase 0 — Validated
 
-> 982 `test()` calls carrying the `@stable` tag, distributed across 339 spec
+> 983 `test()` calls carrying the `@stable` tag, distributed across 340 spec
 > files. Run weekly by the stable workflow. New specs are merged with all
 > tests tagged `@stable`; the tag is removed per-test during weekly triage
 > when a failure is classified as a test bug — so a spec may end up with a
@@ -2982,6 +2982,7 @@
 - [x] a normal write succeeds on the default build → `instance-migration-disabled-by-default.spec.ts`
 
 #### mcp/client/
+- [x] Gemini invokes the echo MCP tool (regression for fixed upstream #440) → `mcp-client-agent-gemini-tool-regression.spec.ts`
 - [x] agent calls echo MCP tool and returns echoed message → `mcp-client-agent.spec.ts`
 - [x] configures MCP server via JSON, selects echo tool, runs it, and verifies output → `mcp-client-regression.spec.ts`
 - [x] unreachable HTTP server results in empty tool dropdown → `mcp-client-regression.spec.ts`
