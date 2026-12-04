@@ -2,9 +2,9 @@
  "schema": "coverage-matrix-feed",
  "version": 1,
  "generated": "2026-09-21",
- "refreshed": "2026-12-03",
+ "refreshed": "2026-12-04",
  "refreshWindow": {
-  "testHealthSince": "2026-10-19",
+  "testHealthSince": "2026-10-20",
   "days": 45
  },
  "previousGeneration": "2026-08-06",
@@ -71,12 +71,12 @@
    },
    "specs": {
     "specs": 13,
-    "stable": 13
+    "stable": 12
    },
    "testHealth": {
     "chronicHardFailures": 0,
     "chronicFlaky": 0,
-    "stableSpecs": 13,
+    "stableSpecs": 12,
     "penalty": 0
    },
    "upstreamBugsByYear": {
