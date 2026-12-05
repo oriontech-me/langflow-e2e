@@ -2,7 +2,7 @@
 
 **File:** `tests/tests-automations/regression/flow-functionality/multi-edit/multi-edit-run-and-draft.spec.ts`
 
-**Last validated:** Langflow 1.14.x (`1.14.0.dev32`)
+**Last validated:** Langflow 1.14.x (`1.14.0.dev45`)
 
 Owning issue: #2345 (Wave 11 — Multi-edit, instance migration & integrations; tracker #2356).
 Upstream feature: multi-edit safety, `langflow-ai/langflow#14903`, follow-up `#15824`.
@@ -88,14 +88,13 @@ defect and #2345, where it was found. While the defect stands, the test is expec
 When upstream fixes it, Playwright reports the test as passing unexpectedly, which turns the
 run red. That is the signal to remove `test.fail()`.
 
-**Owner: #2578.** Still reproduces on `1.14.0.dev32`: the declared test failed as expected,
-with the key found in the draft. `looksLikeVariableName` in
+**Upstream: [LE-3567](https://datastax.jira.com/browse/LE-3567).** Still reproduces on
+`1.14.0.dev45`: the declared test failed as expected, with the key found in the draft, and
+the same happens with Azure OpenAI's `api_key` in place of `SearchAPI`'s. The defect is in the
+generic scrubber, not in one component. `looksLikeVariableName` in
 `src/frontend/src/utils/reactflowUtils.ts` still reads `/^[A-Z][A-Z0-9_]*$/i` on
-`release-1.14.0` and on `main`. No upstream report exists — a search of `langflow-ai/langflow`
-issues finds none — as the test's annotation now says. #2345, where it was found, is this
-spec's own (closed) authoring issue, not a tracker for the defect, so the declaration cites
-#2578, opened for #2525 to own it. When an upstream report is filed, cite it in the `test.fail()` description and annotation,
-here, and in the QA-CHECKLIST bullet.
+`release-1.14.0` and on `main`. #2578 owned the declaration until LE-3567 was filed. When
+LE-3567 is fixed, remove `test.fail()` here and turn the QA-CHECKLIST bullet to `[x]`.
 
 ---
 
