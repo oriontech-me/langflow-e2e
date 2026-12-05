@@ -1,6 +1,6 @@
 # MCP Client – Agent Using MCPTools
 
-**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev35`, #2541)
+**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev48`, #2627)
 
 ---
 
@@ -58,17 +58,17 @@ Validates that an LLM agent can discover and call an MCP tool mid-conversation v
 5. Enable tool mode on MCPTools (`tool-mode-button`) — verify "toolset" label appears
 6. Connect MCPTools toolset output handle → Agent tools input handle
 7. Poll `GET /api/v1/flows/{id}` (`waitForToolsetPersisted`) until the **stored** flow holds exactly one MCPTools node with `tool_mode: true` and an edge from it to the Agent's `tools` input — see *Why the test waits for the stored flow* below (#2541)
-8. Open Playground and send: `"Use the 'echo' tool to echo: hello mcp"`
+8. Open Playground and send: `"Use the 'echo' tool to echo: hello world"` (not `hello mcp`; see *Why the payload is `hello world`* below)
 9. The atomic send runs inside `sendAndAwaitPlaygroundTurn` (`send` option): the turn mounts, then `button-stop` clears and `button-send` returns
 10. **Proof #1** — the Playground shows a **completed tool step** (`tool-status-done`): the agent actually called a tool, it did not hallucinate a text-only answer
 11. **Proof #2** — the row carrying that step names `echo`
-12. **Proof #3** — the last AI chat message (`[data-testid^="chat-message-AI-"]`) contains `"hello mcp"` — the echoed payload made the full round-trip and was surfaced to the user
+12. **Proof #3** — the last AI chat message (`[data-testid^="chat-message-AI-"]`) contains `"hello world"` — the echoed payload made the full round-trip and was surfaced to the user
 
 ---
 
 ## Validation criterion *(required)*
 
-- The Playground renders a tool-invocation block for the `echo` tool (Proofs #1–#2) AND the agent's final response contains `"hello mcp"` (Proof #3) — together confirming the MCP echo tool was called and its result returned to the user.
+- The Playground renders a tool-invocation block for the `echo` tool (Proofs #1–#2) AND the agent's final response contains `"hello world"` (Proof #3) — together confirming the MCP echo tool was called and its result returned to the user.
 - **Precondition, asserted rather than assumed:** before the Playground is opened, the persisted Agent node names the **provider** of the requested model. A failure here is reported with the shared verdict taxonomy (`settled` / `default-provider` / `no-model` / `read-failed` / …) rather than a bare mismatch, so a run that never managed to read the flow is not reported as a wrong binding (#1371, the `read-failed` distinction #1261 needed).
 - **Second precondition, also asserted (#2541):** before the prompt is sent, the stored flow carries the MCP toolset (node in tool mode, wired to the Agent's `tools`). A failure here names the last state read (`no-mcp-node` / `tool-mode-off` / `no-edge-to-agent-tools`) and the autosave interval, and the prompt is never sent.
 
@@ -189,3 +189,29 @@ caller that reaches the Playground in between runs the wrong provider's model.
 
   The new title is the better one — it names the provider, which the old one hid — but it is a **change of test identity**, and identity is the key for `results.json` and `spec-durations.json`. So this test's history on the pinned lanes starts fresh: `pr-validation.yml` pins today (#1169), and `daily-stable.yml` will once #1185 lands. Recorded here rather than discovered later from a duration outlier or a reset flake rate.
 - Handle testids for the connection step: `handle-mcp-shownode-toolset-right` (MCPTools output — normalized to `mcp`, not `mcp tools`) and `handle-agent-shownode-tools-left` (Agent tools input).
+
+### Why the payload is `hello world` (#2627)
+
+Until #2627 the prompt asked the agent to echo `hello mcp`. #2617 measured that Google's
+content filter sometimes ends Gemini's answer to that payload at `"Echo: hello m"`, with
+`finish_reason: PROHIBITED_CONTENT`: 3 of 60 direct API calls from inside the
+`1.14.0.dev47` image (`gemini-flash-latest`, served as `gemini-3.8-flash`), against 0 of
+60 with `hello world`. The measurement and its limits are in
+`mcp-client-agent-gemini-tool-regression.md`, *Provider content filter*; #2624 changed
+that spec's payload.
+
+This spec sends the same prompt to every provider variant, the Google one included, so it
+had the same exposure: an intermittent first-attempt failure of Proof #3 whose reply is a
+strict prefix of the tool output, the shape #2176 and #2617 both chased. The payload is
+shared, so the change applies to every variant.
+
+What did not change:
+
+- Proofs #1 and #2 never depended on the payload. `hello world` is a phrase a model can
+  produce without any tool, which is why Proof #1 asserts a completed tool step and does
+  not infer one from the reply.
+- Proof #3 does not name a content-filter stop the way the sibling's step 9 does. If the
+  filter fires on `hello world`, Proof #3 fails with its generic message; the `llm` span of
+  the run's trace carries `generation_info.finish_reason`, which tells the two apart.
+- The `hello mcp` quoted earlier in this document (the #1793 force-failure, the 1.12
+  rendering note) records measurements made with the old payload, and stays as measured.

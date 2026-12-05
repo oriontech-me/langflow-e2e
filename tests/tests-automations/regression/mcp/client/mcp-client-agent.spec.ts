@@ -37,6 +37,12 @@ const MCP_JSON_CONFIG = JSON.stringify({
   },
 });
 
+// Not "hello mcp" (#2627, after #2617): Google's content filter ended Gemini's answer
+// at "Echo: hello m" with finish_reason PROHIBITED_CONTENT on 3 of 60 direct API
+// calls, and on 0 of 60 with this payload. Every provider variant shares it. See the
+// spec doc's "Why the payload is hello world".
+const ECHO_PAYLOAD = "hello world";
+
 // Id of the flow the running test created; teardown deletes only this one via
 // the API (scoped) — never a global cleanAllFlows, which wipes flows other
 // parallel workers are actively building mid-run (#515).
@@ -378,7 +384,7 @@ for (const { label, options, skipReason } of targets) {
           // reliable at calling the echo tool when the prompt is short and uses the
           // exact tool name in single quotes. Longer prompts that enumerate forbidden
           // tools increase refusal rate (the model second-guesses the instruction).
-          const echoPrompt = "Use the 'echo' tool to echo: hello mcp";
+          const echoPrompt = `Use the 'echo' tool to echo: ${ECHO_PAYLOAD}`;
           await playgroundInput.clear();
           await playgroundInput.fill(echoPrompt);
           await expect(playgroundInput).toHaveValue(echoPrompt);
@@ -482,8 +488,8 @@ for (const { label, options, skipReason } of targets) {
           await expect(lastAiMessage).toBeVisible({ timeout: 30000 });
           await expect(
             lastAiMessage,
-            "Agent response must contain 'hello mcp' (text echoed back through the MCP echo tool)",
-          ).toContainText(/hello mcp/i, { timeout: 60000 });
+            `Agent response must contain '${ECHO_PAYLOAD}' (text echoed back through the MCP echo tool)`,
+          ).toContainText(new RegExp(ECHO_PAYLOAD, "i"), { timeout: 60000 });
         });
       },
     );
