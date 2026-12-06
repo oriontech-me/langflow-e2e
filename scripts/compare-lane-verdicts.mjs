@@ -206,5 +206,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // queues what does not fit in the pipe's buffer (64 KB on Linux) and writes it
   // later, and process.exit() throws that queue away. A routine reading `--json`
   // through `$( … )` got 65,474 of 120,623 bytes and could not parse them (#2646).
+  // A reader that stops early (`| head`) closes the pipe while the queue drains: the
+  // write then fails with EPIPE, which must not turn a produced comparison's 0 into
+  // the 1 that means "not comparable".
+  process.stdout.on("error", (err) => {
+    if (err.code !== "EPIPE") throw err;
+  });
   process.exitCode = main(process.argv.slice(2));
 }

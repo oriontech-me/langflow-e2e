@@ -844,6 +844,17 @@ test("CLI --json arrives whole through a pipe whose reader is slow, and keeps it
   assert.equal(res.stdout.length, expected.length, "the piped --json was cut short");
   assert.equal(res.stdout, expected);
   assert.equal(readFileSync(status, "utf8").trim(), "0");
+
+  // A reader that stops early closes the pipe mid-write: the comparison was still
+  // produced, so the status stays 0 and nothing is thrown.
+  const early = spawnSync(
+    "sh",
+    ["-c", '{ "$0" "$1" --history "$2" --json; echo $? > "$3"; } | { sleep 1; head -c 20 > /dev/null; }', process.execPath, CLI, file, status],
+    { encoding: "utf8" },
+  );
+  assert.equal(early.status, 0);
+  assert.doesNotMatch(early.stderr, /EPIPE/);
+  assert.equal(readFileSync(status, "utf8").trim(), "0");
 });
 
 test("CLI prints the history path it used, so reading the wrong series is visible", () => {
