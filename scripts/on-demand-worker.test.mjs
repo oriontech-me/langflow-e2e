@@ -168,19 +168,23 @@ case "$1" in
 esac
 exit 0
 `, { mode: 0o755 });
-  // flock, as the worker probes the heavy-lane lock: `flock -n <lock> true`. Held while
-  // <dir>/heavy-held exists (its content is the exit status, 1 by default); the holder
-  // line is <lock>.holder, written by the test.
+  // The worker's heavy-lane probe, `flock -n <lock> true`, under its own name so the
+  // executor keeps setup()'s flock stub (fd 8 and fd 9 apart). Records its arguments;
+  // held while <dir>/heavy-held exists (its content is the exit status); the holder line
+  // is <lock>.holder, written by the test.
   const heavyLock = join(dir, "e2e-heavy.lock");
-  writeFileSync(join(env.HOME, ".local", "bin", "flock"), `#!/usr/bin/env bash
+  const probes = join(dir, "heavy-probes.log");
+  writeFileSync(join(env.HOME, ".local", "bin", "heavy-probe"), `#!/usr/bin/env bash
+echo "$*" >> ${q(probes)}
 [ -e ${q(join(dir, "heavy-held"))} ] && exit "$(cat ${q(join(dir, "heavy-held"))})"
 exit 0
 `, { mode: 0o755 });
   return {
     env, collect, dir,
     systemctl: join(env.HOME, ".local", "bin", "systemctl"),
-    flock: join(env.HOME, ".local", "bin", "flock"),
+    flock: join(env.HOME, ".local", "bin", "heavy-probe"),
     heavyLock,
+    probes: () => (existsSync(probes) ? readFileSync(probes, "utf8").trim().split("\n").filter(Boolean) : []),
     holdHeavy: (holder, status = 1) => { writeFileSync(join(dir, "heavy-held"), String(status)); if (holder !== null) writeFileSync(`${heavyLock}.holder`, `${holder}\n`); },
     releaseHeavy: () => { rmSync(join(dir, "heavy-held"), { force: true }); rmSync(`${heavyLock}.holder`, { force: true }); },
     setUnit: (unit, state) => writeFileSync(join(units, unit), `${state}\n`),
@@ -428,10 +432,30 @@ test("while another heavy lane holds the lock the worker claims nothing, and cla
     assert.equal(p.of("claim").length, 0, "no claim while the lock is someone else's");
     assert.equal(p.of("heartbeat")[0].state, "paused_for_daily");
     assert.ok(w.lines.some((l) => /another heavy lane holds the machine: openshift/.test(l)), w.lines.join("\n"));
+    assert.ok(m.probes().length > 0, "the lock was probed");
+    for (const args of m.probes()) assert.equal(args, `-n ${m.heavyLock} true`, "probed as run-daily.sh probes it, on the configured lock");
     m.releaseHeavy();
     const later = worker(m, p, { clock: () => WED_1500 + 10 * 60_000 });
     await later.step();
     assert.equal(p.of("claim").length, 1, "claims once the lock is free");
+  } finally {
+    await p.close();
+  }
+});
+
+test("the worker never probes the lock while another reason already pauses it (#2641 review)", async () => {
+  // The probe takes the lock for a few ms. Inside the daily's window, or while the daily
+  // runs, it could land on run-daily.sh's own probe, which would then stop routines that
+  // are only waiting for their turn.
+  const p = await fakePlatform();
+  try {
+    const m = machine({ run: false });
+    p.enqueue(REQ());
+    await worker(m, p, { clock: () => at(3, 7, 30) }).step();
+    m.setUnit("e2e-daily.service", "activating");
+    await worker(m, p).step();
+    assert.deepEqual(m.probes(), [], "no probe in the window nor beside the daily");
+    assert.equal(p.of("claim").length, 0);
   } finally {
     await p.close();
   }
@@ -445,6 +469,7 @@ test("the on-demand run's own holder line does not pause its worker (#2641)", as
     m.holdHeavy("on-demand od-20261206-ab12cd34 (pid 9) since 20261206T210000Z");
     const w = worker(m, p);
     await w.step();
+    assert.ok(m.probes().length > 0, "the lock was probed, and its holder read");
     assert.equal(p.of("claim").length, 1);
   } finally {
     await p.close();

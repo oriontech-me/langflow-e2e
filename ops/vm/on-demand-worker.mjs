@@ -405,7 +405,12 @@ export class Worker {
     const states = Object.fromEntries(DAILY_UNITS.map((u) => [u, this.unitState(u)]));
     let shadowRequest = null;
     try { shadowRequest = readFileSync(join(this.cfg.shadowState, "request.env"), "utf8"); } catch { /* none waiting */ }
-    return pauseReason({ nowMs: this.cfg.now(), states, shadowRequest, heavyHolder: this.heavyHolder() });
+    // The lock is probed LAST and only when nothing else pauses: the probe takes the lock
+    // for a few ms, and inside the daily's window or beside it that could land on
+    // run-daily.sh's own probe, which would then stop routines that are only waiting for
+    // their turn (the failure the review of #2190 removed; #2641 review).
+    const base = { nowMs: this.cfg.now(), states, shadowRequest };
+    return pauseReason(base) ?? pauseReason({ ...base, heavyHolder: this.heavyHolder() });
   }
 
   /**
