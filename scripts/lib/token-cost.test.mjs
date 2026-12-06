@@ -637,6 +637,49 @@ test("the shipped table prices claude-sonnet-5 at $2/$10 before and after 2026-0
   }
 });
 
+// #2630: the resolver used to read a minor-version suffix as noise, so these four
+// ids resolved to their predecessors' rows: opus-5-5 and fable-5-2 at 25% over the
+// billed rate, sonnet-5-5 and fable-5-1 right only by coincidence. Each must now be
+// priced by its OWN key. Input and output are asserted separately: a sum would not
+// see the two rates swapped. Rates read 2026-12-05 from Anthropic's pricing page.
+const ANTHROPIC_MINOR_RELEASES = {
+  "claude-sonnet-5-5": [2, 10],
+  "claude-opus-5-5": [4, 20],
+  "claude-fable-5-2": [8, 40],
+  "claude-fable-5-1": [10, 50],
+};
+
+test("the newer Anthropic minor releases are priced by their own rows at their published rates (#2630)", () => {
+  const prices = loadPrices(new URL("./model-prices.json", import.meta.url));
+  for (const [model, [input, output]] of Object.entries(ANTHROPIC_MINOR_RELEASES)) {
+    assert.equal(resolvePriceKey(model, prices), model, `${model} must be priced by its own key`);
+    assert.equal(usdFor(model, 1_000_000, 0, prices, "2026-12-05"), input, `${model} input per MTok`);
+    assert.equal(usdFor(model, 0, 1_000_000, prices, "2026-12-05"), output, `${model} output per MTok`);
+  }
+});
+
+// The decision #2630 records, pinned against the table that ships: the NEXT minor
+// release arrives unpriced (named in unpriced_models, a visible gap) and never
+// silently at its predecessor's rate. The dated form of an unpriced minor is
+// refused too, which a lone-number rule would have let through.
+test("the shipped table reports an unknown Anthropic minor release as unpriced, never at its predecessor's rate (#2630)", () => {
+  const prices = loadPrices(new URL("./model-prices.json", import.meta.url));
+  for (const model of ["claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-3", "claude-opus-5-6-20270101"]) {
+    assert.equal(resolvePriceKey(model, prices), null, `${model} must stay unpriced until it has its own row`);
+    assert.equal(usdFor(model, 1_000_000, 1_000_000, prices, "2026-12-05"), null, `${model} must price to null`);
+  }
+});
+
+// The gate must not cost a dated snapshot its family's row. The first two ids are
+// in Langflow's Anthropic catalog on 1.14.0.dev48; the third is the dated form of
+// a minor release that now has a row of its own.
+test("dated Anthropic snapshots still resolve to their family rows after the minor-version gate (#2630)", () => {
+  const prices = loadPrices(new URL("./model-prices.json", import.meta.url));
+  assert.equal(resolvePriceKey("claude-opus-4-1-20250805", prices), "claude-opus-4-1");
+  assert.equal(resolvePriceKey("claude-sonnet-4-5-20250929", prices), "claude-sonnet-4-5");
+  assert.equal(resolvePriceKey("claude-sonnet-5-5-20261201", prices), "claude-sonnet-5-5");
+});
+
 // §4.3 (fix round 2): `costs` are the sidecar's own cost records — ONE per
 // recordTokenAttribution call. That is one per teardown ONLY on the batch-attributing
 // `cleanup()` path; the ~132 `@stable` specs that call `deleteFlow` once per id write
@@ -753,6 +796,44 @@ test("resolvePriceKey returns null for an unknown family", () => {
 test("resolvePriceKey returns null on missing arguments", () => {
   assert.equal(resolvePriceKey("", KEYS), null);
   assert.equal(resolvePriceKey("gpt-4o", null), null);
+});
+
+// #2630: a leftover whose first segment is a 1- or 2-digit number is a minor
+// version appended to the key, a different model, and is refused. Pinned on a
+// synthetic table so the rule holds whatever rows model-prices.json carries.
+const FAMILY = { "family-5": { inputPerMillion: 5, outputPerMillion: 25 } };
+
+test("resolvePriceKey refuses a minor-version suffix, alone or followed by a date (#2630)", () => {
+  for (const model of ["family-5-5", "family-5-1", "family-5-12", "family-5-5-20261201", "family-5-5-latest"]) {
+    assert.equal(resolvePriceKey(model, FAMILY), null, `${model} is a different model from family-5`);
+  }
+});
+
+test("resolvePriceKey refuses a minor version in the alias direction too (#2630)", () => {
+  // The short id is the predecessor and the only key is the minor release: the
+  // leftover is the same `-5`, seen from the other side.
+  const prices = { "family-5-5": { inputPerMillion: 4, outputPerMillion: 20 } };
+  assert.equal(resolvePriceKey("family-5", prices), null);
+});
+
+test("resolvePriceKey still accepts dates, snapshot numbers and alias words after the minor-version gate (#2630)", () => {
+  for (const model of [
+    "family-5-20250514", // 8-digit date
+    "family-5-2024-08-06", // year-first date
+    "family-5-001", // 3-digit snapshot
+    "family-5-0613", // 4-digit snapshot
+    "family-5-preview-09-2025", // month-first date after a word
+    "family-5-latest",
+  ]) {
+    assert.equal(resolvePriceKey(model, FAMILY), "family-5", `${model} is the same model as family-5`);
+  }
+});
+
+test("resolvePriceKey refuses a month-first date right after a key: the cost the #2630 gate accepts", () => {
+  // No key in model-prices.json ends right before a month-first date. If one ever
+  // does, the id is reported unpriced, the safe direction, and this test says why.
+  const prices = { "family-5-preview": { inputPerMillion: 1, outputPerMillion: 1 } };
+  assert.equal(resolvePriceKey("family-5-preview-09-2025", prices), null);
 });
 
 test("usdFor is unchanged by the resolvePriceKey extraction", () => {
