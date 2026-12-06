@@ -3828,6 +3828,57 @@ test("a hook that fails fails the start, so the shard reports the starter rather
   }
 });
 
+test("a hook that outlives its budget is stopped, and the start fails instead of hanging the run", () => {
+  const dir = makeTempDir("run-e2e-provisioned-");
+  try {
+    const hook = join(dir, "slow.sh");
+    // `exec`, so the hook itself is what the alarm stops: a child sleep left behind would
+    // hold the test's output pipe open for its whole 20 s.
+    writeFileSync(hook, "#!/usr/bin/env bash\nexec sleep 20\n");
+    chmodSync(hook, 0o755);
+    const started = Date.now();
+    const r = sourced('run_on_target_locally "$(backend_launch_env 7871) bash -s" < "$(backend_starter)"',
+      provisionedEnv(hook, { ...BLANKED, STAMP_REQUIRED: "0", BACKEND_START_TIMEOUT_S: "1" }));
+    assert.notEqual(r.status, 0, "a start past its budget must fail");
+    assert.ok(Date.now() - started < 10000, `the start must give up near its 1 s budget, took ${Date.now() - started} ms`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a provisioned start refuses a budget that is not a positive number of seconds", () => {
+  for (const budget of ["0", "ten", "-5"]) {
+    const r = spawnSync(BASH, [join(REPO_ROOT, "scripts/start-langflow-provisioned.sh")], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, LANGFLOW_PROVISION_HOOK: "/bin/true", LANGFLOW_PORT: "7870", LANGFLOW_IMAGE: IMAGE, LANGFLOW_READY_TIMEOUT_S: budget },
+    });
+    assert.equal(r.status, 2, `${budget}: ${r.stderr}`);
+    assert.match(r.stderr, /must be a positive number of seconds/);
+  }
+});
+
+test("the run's cleanup stops every provisioned shard through the hook", () => {
+  // Cleanup and hygiene go through backend_stopper with backend_stop_env: without the
+  // hook in that env, a provisioned run would leave its backends up and say nothing.
+  const dir = makeTempDir("run-e2e-provisioned-");
+  try {
+    const env = provisionedEnv(makeHook(dir), { SHARD_TOTAL: "2", BASE_PORT: "7870", WITH_ECHO: "0", WITH_OLLAMA: "0", KEEP_BACKENDS: "0", E2E_LANES: "" });
+    const r = sourced("cleanup", env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(join(dir, "calls.log"), "utf8"), "stop port=7870 image= budget=\nstop port=7871 image= budget=\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("PREPARE_TARGET's default parses under the oldest bash the runner may meet", () => {
+  // bash 3.2 (macOS /bin/bash) ends a `$( )` at a case pattern's `)`; the default was
+  // briefly written that way and broke the whole script there for every kind.
+  const line = readFileSync(SCRIPT, "utf8").split("\n").find((l) => l.startsWith('PREPARE_TARGET="${PREPARE_TARGET:-'));
+  assert.ok(line, "the PREPARE_TARGET default line must exist");
+  assert.doesNotMatch(line, /\$\(case /, "no `case` inside the substitution");
+});
+
 test("the provisioned scripts refuse to run without their inputs", () => {
   for (const [script, env, missing] of [
     ["scripts/start-langflow-provisioned.sh", { LANGFLOW_PORT: "7870", LANGFLOW_IMAGE: IMAGE }, /LANGFLOW_PROVISION_HOOK is required/],

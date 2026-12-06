@@ -424,7 +424,9 @@ STABLE_GREP="@stable"
 # An image or provisioned target has no clone to place, so its default is 0, and asking
 # for 1 with it is refused in preflight: the preparer would rebuild a tree that is not
 # going to serve.
-PREPARE_TARGET="${PREPARE_TARGET:-$(case "$TARGET_KIND" in image | provisioned) echo 0 ;; *) echo 1 ;; esac)}"
+# Tests, not a `case`: bash 3.2 (macOS) reads a case pattern's `)` inside `$( )` as the
+# end of the substitution, which broke the whole script there for every kind (#2640 review).
+PREPARE_TARGET="${PREPARE_TARGET:-$({ [ "$TARGET_KIND" = "image" ] || [ "$TARGET_KIND" = "provisioned" ]; } && echo 0 || echo 1)}"
 # Move the clone but do not build. Not a normal setting: the starter refuses a build
 # that does not belong to HEAD, so this ends the run early ON PURPOSE. It exists to
 # measure what a rebuild would cost, and to move a clone whose build is being done
