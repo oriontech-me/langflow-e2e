@@ -165,33 +165,9 @@ async function switchModel(page: Page, model: string): Promise<void> {
   );
 }
 
-// FF-2157 MUTATION (temporary, reverted in the next commit): the pre-#2123 wait,
-// whose isVisible({ timeout }) probe does not wait — the reply is read before the
-// model writes it. Used by Test 2 only.
-async function ffRunPlaygroundSentinelPreFix(page: Page, token: string): Promise<void> {
-  await page.getByTestId("playground-btn-flow-io").click();
-  await expect(page.getByTestId("input-chat-playground").last()).toBeVisible({
-    timeout: 30000,
-  });
-  await page
-    .getByTestId("input-chat-playground")
-    .last()
-    .fill(`Repeat this token exactly and nothing else: ${token}`);
-  await page.getByTestId("button-send").last().click();
-  const stopButton = page.getByRole("button", { name: "Stop" });
-  const stopVisible = await stopButton.isVisible({ timeout: 10000 }).catch(() => false);
-  if (stopVisible) await expect(stopButton).toBeHidden({ timeout: 120000 });
-  const aiMessage = page.getByTestId("div-chat-message").last();
-  await expect(aiMessage).toBeVisible({ timeout: 30000 });
-  const reply = (await aiMessage.innerText()).trim();
-  expect(reply.length).toBeGreaterThan(0);
-}
-
 // SimpleAgentTemplatePage.load() deletes all flows before loading the template;
 // serial mode + --workers=1 keeps the shared instance state deterministic.
-// FF-2157 MUTATION: "default" instead of "serial", so one test's forced failure
-// does not skip its siblings.
-test.describe.configure({ mode: "default" });
+test.describe.configure({ mode: "serial" });
 
 test.describe("Anthropic Provider", () => {
   test(
@@ -267,8 +243,7 @@ test.describe("Anthropic Provider", () => {
         // provider specs #1849 measured the same shape on.
         const save = armProviderSave(page, { subject: "key" });
 
-        // FF-2157 MUTATION: Save is never clicked — a no-op save must not pass.
-        // await page.getByRole("button", { name: /Save|Replace/i }).first().click();
+        await page.getByRole("button", { name: /Save|Replace/i }).first().click();
 
         // Throws naming Anthropic's own reason when the key is refused.
         await save.validated();
@@ -314,8 +289,7 @@ test.describe("Anthropic Provider", () => {
       });
 
       await test.step("execute the flow and echo the sentinel", async () => {
-        // FF-2157 MUTATION: the pre-#2123 wait reads the bubble before the reply.
-        await ffRunPlaygroundSentinelPreFix(page, token);
+        await runPlaygroundSentinel(page, token);
       });
     },
   );
@@ -352,12 +326,7 @@ test.describe("Anthropic Provider", () => {
       });
 
       await test.step("switch Haiku → Sonnet via the model dropdown", async () => {
-        // FF-2157 MUTATION: the switch never happens; the exact-name assert must fail.
-        // await switchModel(page, sonnet!);
-        await expect(page.getByTestId("value-dropdown-model_model")).toContainText(
-          sonnet!,
-          { timeout: 10000 },
-        );
+        await switchModel(page, sonnet!);
         // The Playground builds the persisted flow — the switch must be saved.
         await waitForFlowSaveSettled(page);
       });
