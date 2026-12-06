@@ -27,7 +27,8 @@
 //                same database), so a queued job is picked up and run (#2574).
 //
 // `@enterprise` and `@instance-migration` stay unscheduled: the first is out of CI scope
-// by the 2026-08-26 decision (#1607), the second has its own routine.
+// by the 2026-08-26 decision (#1607) and runs through its own executor,
+// scripts/run-enterprise-lane.sh (#2648); the second has its own routine.
 
 /** The header every serving variant names; the specs send it (SERVING_IDENTITY_HEADER). */
 export const SERVING_HEADER = "X-End-User-Id";

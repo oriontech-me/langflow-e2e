@@ -56,6 +56,7 @@
 #   LANGFLOW_CATALOG_COMPONENT_BLOCKLIST=CombineText ./scripts/start-langflow-enterprise.sh
 #   LANGFLOW_EE_RBAC=1 ./scripts/start-langflow-enterprise.sh # RBAC variant, port 7891
 #   LANGFLOW_EE_BYPASS=1 ./scripts/start-langflow-enterprise.sh # bypass variant, port 7892
+#   LANGFLOW_EE_REF=<ref> LANGFLOW_EE_BUILD_ONLY=1 ./scripts/start-langflow-enterprise.sh  # build only
 set -euo pipefail
 
 EE_REPO="${LANGFLOW_EE_REPO:-$HOME/langflow-project/IBM-Langflow}"
@@ -176,6 +177,14 @@ else
     echo "  the clone is now at ${WORKTREE_REVISION}. Pass --rebuild, or LANGFLOW_EE_REF=<ref>,"
     echo "  to validate what the clone holds."
   fi
+fi
+
+# LANGFLOW_EE_BUILD_ONLY=1 stops here, with the image built (or found current) and
+# nothing started: scripts/run-enterprise-lane.sh builds once, before its first variant,
+# so a failed build is reported as one and not as a variant that did not start.
+if [ "${LANGFLOW_EE_BUILD_ONLY:-0}" = "1" ]; then
+  echo "Image ${IMAGE} ready ($(docker image inspect --format "{{ index .Config.Labels \"${REVISION_LABEL}\" }}" "${IMAGE}" 2>/dev/null || echo "revision unrecorded")); LANGFLOW_EE_BUILD_ONLY=1, nothing started."
+  exit 0
 fi
 
 docker rm -f "${CONTAINER_NAME}" > /dev/null 2>&1 || true
