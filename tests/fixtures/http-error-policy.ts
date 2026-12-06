@@ -28,7 +28,7 @@
  *
  * Multi-edit safety (upstream #14903) lets a flow save be refused with
  * `409 flow_version_conflict`, and #2220 recorded the editor refusing ITSELF:
- * a second autosave sent while the first was in flight, carrying the same
+ * a second save sent while the first was in flight, carrying the same
  * `If-Match`. Three treatments were weighed and the 409 is left exactly as any
  * other 4xx — reported, never failing, never ignored:
  *
@@ -45,15 +45,23 @@
  *   a red test. Specs that stage a conflict on purpose
  *   (`flow-functionality/multi-edit/`) do declare their 409, because there it is
  *   deterministic.
- * - **On `1.14.0.dev8` it is much rarer, but not gone.** `release-1.14.0` queues
- *   autosaves per flow (`saveQueueTails` in `use-autosave-flow.ts`), so the next
- *   save is sent only after the previous one answers, with the token it returned.
- *   Measured 4 times with the first `PATCH` held for 9 s and a second edit made
- *   while it was held: each time the second `PATCH` left after the first
- *   answered, carried the rotated token, and both returned 200. Still, #2220's
- *   test logged one `409 flow_version_conflict` in 30 runs. The 20 runs
- *   instrumented to catch it showed no save sent while another was in flight and
- *   no `If-Match` reused, so that occurrence has no attributed cause yet.
+ * - **Autosaves do not race each other.** They are queued per flow
+ *   (`saveQueueTails` in `use-autosave-flow.ts`), so the next one is sent only
+ *   after the previous one answers, with the token it returned. Measured 4 times
+ *   on `1.14.0.dev8` with the first `PATCH` held for 9 s (#2346), and pinned by
+ *   `flow-functionality/multi-edit/multi-edit-autosave-self-race.spec.ts`. The
+ *   queue is older than multi-edit safety: that spec's queue test passes on
+ *   `1.13.0.dev35` too, so the queue is not what made the 409 rarer.
+ * - **The self-race is the leave-time save (#2220, measured on `1.14.0.dev49`
+ *   and `1.13.0.dev35`).** Leaving the editor with unsaved changes saves through
+ *   `saveBeforeLeaving`, which calls `saveFlow` outside the queue. With an
+ *   autosave still in flight it carries the same `If-Match`, and when the canvas
+ *   changed after that autosave was built it is refused `409` and the last edit is
+ *   not saved. #2220's test opens Settings right after adding the MCP server, so
+ *   it fires only when that autosave is still in flight: 4 of 5 runs on
+ *   `1.13.0.dev35`, where the save took 11.7 s, and 1 of 30 on `1.14.0.dev8`. A
+ *   known product defect, pinned by the same spec under `test.fail()`, and still
+ *   left advisory here: it is intermittent wherever it is not staged on purpose.
  */
 
 export interface HttpResponseFacts {
