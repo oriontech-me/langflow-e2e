@@ -202,5 +202,9 @@ function main(argv) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  process.exit(main(process.argv.slice(2)));
+  // exitCode, never process.exit(): on a pipe whose reader is not draining it, Node
+  // queues what does not fit in the pipe's buffer (64 KB on Linux) and writes it
+  // later, and process.exit() throws that queue away. A routine reading `--json`
+  // through `$( … )` got 65,474 of 120,623 bytes and could not parse them (#2646).
+  process.exitCode = main(process.argv.slice(2));
 }
