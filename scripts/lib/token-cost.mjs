@@ -204,8 +204,8 @@ function selectBand(bands, date) {
 // The allow-list below was derived from the ids `collect-models` actually
 // rotates through (tests/helpers/provider-setup/data/models.json), not
 // invented: every observed leftover against this table's own keys is either
-// all-digits (a date: `-20250514`, or its parts: `-09`, `-2025`) or one of
-// "search" / "preview" (`-search-preview`, `-preview-09-2025`). "latest" is
+// all-digits (a date: `-20250514`, or its parts after a word: `-09`, `-2025`)
+// or one of "search" / "preview" (`-search-preview`, `-preview-09-2025`). "latest" is
 // included on the same reasoning even though no CURRENT id in the catalog
 // produces it as a leftover (gemini-flash-latest already matches by exact
 // key) — the original issue names "-latest" alongside "-preview" and a dated
@@ -214,10 +214,39 @@ function selectBand(bands, date) {
 // family names the review named (`mini`, `nano`, `pro`, `max`, `opus`,
 // `sonnet`, `haiku`) are deliberately ABSENT: refusing them (→ null, named in
 // unpriced_models) is the correct, honest outcome, not a gap to fill in.
+//
+// "All-digits" is NOT enough on its own, and the decision recorded here (#2630)
+// is that a MINOR VERSION is a different model, never noise. Anthropic names a
+// minor release by appending a short number to the family id: `claude-sonnet-5-5`,
+// `claude-opus-5-5`, `claude-fable-5-2`. Against the `claude-sonnet-5` key the
+// leftover is `-5`, all digits, so this gate used to accept it and priced each new
+// model at its predecessor's rate with no gap to show it. Measured 2026-12-04 on
+// the catalog of 1.14.0.dev47: opus-5-5 and fable-5-2 were priced 25% over their
+// published rates, and sonnet-5-5 and fable-5-1 were right only by coincidence.
+// The predecessor's rate is a guess about a model nobody priced, which is exactly
+// what this gate exists to refuse, so the next minor release must arrive as
+// unpriced (named in unpriced_models, then given its own row) instead.
+//
+// The rule: a leftover whose FIRST segment is a number of one or two digits is a
+// version number appended directly to the key, and it is refused. A date never
+// starts that way here: it is a run of 8 digits (`-20250514`), a 4-digit year
+// first (`-2024-08-06`), or follows a word (`-preview-09-2025`), and the 2-digit
+// parts in that last shape are not the first segment. Snapshot numbers of three or
+// more digits (`-001`, `-0613`) stay accepted. Refusing on the FIRST segment, and
+// not only when the leftover is a lone number, is what also refuses a dated
+// snapshot OF a minor (`claude-sonnet-5-5-20261201` against `claude-sonnet-5`,
+// leftover `-5-20261201`). What it gives up: a key ending right before a
+// month-first date (a hypothetical `…-preview` key against `…-preview-09-2025`)
+// is refused too. No key here has that shape, and the cost is an id reported as
+// unpriced, the safe direction. Checked against 178 ids (the 1.14.0.dev48
+// catalog, a collected models.json and this table's own keys): the rule changed
+// the resolution of exactly the four ids above.
 const ALLOWED_SUFFIX_WORDS = new Set(["latest", "preview", "search"]);
+const MINOR_VERSION_SEGMENT = /^\d{1,2}$/;
 function isAllowedSuffix(leftover) {
   if (!leftover.startsWith("-")) return false;
   const segments = leftover.slice(1).split("-");
+  if (MINOR_VERSION_SEGMENT.test(segments[0])) return false;
   return segments.every((segment) => /^\d+$/.test(segment) || ALLOWED_SUFFIX_WORDS.has(segment));
 }
 
