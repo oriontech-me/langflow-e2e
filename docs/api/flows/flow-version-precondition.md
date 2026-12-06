@@ -2,7 +2,7 @@
 
 **File:** `tests/tests-automations/regression/api/flows/flow-version-precondition.spec.ts`
 
-**Last validated:** Langflow 1.14.x (`1.14.0.dev32`)
+**Last validated:** Langflow 1.14.x (`1.14.0.dev48`, #2577)
 
 Owning issue: #2341 (Wave 11 — Multi-edit, instance migration & integrations; tracker #2356).
 Upstream feature: multi-edit safety, `langflow-ai/langflow#14903`, follow-up `#15824`.
@@ -73,16 +73,9 @@ by `api-flows-versions.spec.ts`, so this spec only reads the one entry that
 
 ## Known product defect: a concurrent loser's `409` names a token the row never held
 
-This was found by test 5 on `1.14.0.dev7`. It is **not filed yet**.
-
-**Owner: #2577.** Still reproduces on `1.14.0.dev32`: the declared test failed as expected
-in each #2525 run. No upstream report exists — a search of `langflow-ai/langflow` issues finds
-none, and no Jira key is cited anywhere in this repo. #2341 is this spec's own (closed)
-authoring issue, not a tracker for the defect, so #2525 opened #2577 to own the declaration
-until an upstream report is filed; when it is, cite that ticket in the `test.fail()`
-description, here, and in the QA-CHECKLIST bullet. On the VM daily of 2026-11-25
-(`1.14.0.dev38`) the declared body passed on 1 of 2 attempts before failing as declared: the
-defect now reproduces intermittently, so a single pass is not a fix.
+Found on `1.14.0.dev7` by this spec's concurrency test while authoring it (#2341); the race
+was later split into tests 5 and 6. **Upstream report:
+Jira `LE-3603`.** #2577 owns the `test.fail()` declaration and cites that ticket.
 
 **What fails.** When two or more writers race with the same token, the winner
 answers `200` and every loser answers `409` with a correct `expected_version_token`.
@@ -90,16 +83,11 @@ The loser's `current_version_token`, however, is a UUID that **never was the row
 token**:
 - each loser reports a different one;
 - none of them equals what `version-state` reports afterwards;
-- the loser's `modified_at` is not the row's `updated_at` either.
+- the loser's `modified_at` is the row's `updated_at` from *before* the race, not the
+  winner's.
 
-**How it was measured.** Raw `curl`, no Playwright, on `1.14.0.dev7`:
-- with 2 parallel writers, 10 of 10 races produced the phantom token;
-- with 6 writers, 4 to 5 of the 5 losers per round.
-
-Re-measured for #2525 on `1.14.0.dev32`: under Playwright the declared test failed as expected
-in 4 of 4 runs (the #2525 review saw 20 of 20), but raw `curl` races produced a phantom token far
-less often than on `dev7` (the review saw 1 of 23 and 1 of 6). The defect stands; how often a
-bare race shows it has dropped, so the `dev7` rates are not today's.
+The lost-update guarantee itself holds: one `200`, the rest `409`, and the winner's
+graph stored. Only the body of the `409` is wrong.
 
 **Impact.** The frontend stores `detail.current_version_token` as the conflict's
 `currentToken`. *Keep my version* / *Update Current Flow* sends that value as the
@@ -107,43 +95,71 @@ bare race shows it has dropped, so the `dev7` rates are not today's.
 `overwrite` with a loser's reported token answers `409` again. So the person who
 lost a real race cannot resolve the conflict on the first attempt.
 
-**Probable mechanism (not proven).** It is consistent with `claim_version_token`'s
-ORM `update(Flow)…` synchronising the in-session `Flow` object to the loser's own
-`claimed` uuid, even though the database matched zero rows. The `select(Flow)` that
-follows would then return that identity-mapped object, not the row. This fits two
-observations:
-- a *sequential* stale write reports the correct token (test 1 passes), because the
-  loser's in-memory token then already differs from `expected`;
-- only racing writers that loaded the same token are affected.
+**Mechanism (proven on `1.14.0.dev48`, #2577).** `_patch_flow` first reloads the flow
+(`lock_flow_for_update()`, a `refresh … FOR UPDATE`), then `claim_version_token` runs
+the conditional ORM `update(Flow).where(id, version_token == expected)`:
+- **The loser's in-memory copy gets its own token.** SQLAlchemy's default
+  `synchronize_session` evaluates that `WHERE` in Python against the objects in the
+  session. A loser that reloaded before the winner committed still holds `expected`
+  in memory, so SQLAlchemy writes the loser's own `claimed` UUID onto its in-memory
+  `Flow`. It does this even though the database matched 0 rows.
+- **The re-read does not reach the database.** The `select(Flow)` that builds the
+  `409` returns that identity-mapped object, and a plain `SELECT` does not overwrite
+  loaded attributes. The `409` therefore carries the loser's own UUID and the
+  pre-race `updated_at`.
+- **Why a race can come out clean.** SQLite ignores `FOR UPDATE`, so a loser can reload
+  before the winner commits; that is the window. A loser that reloads after the
+  commit holds the winner's token, so nothing is synchronised and its `409` is right.
+  A sequential stale write is always right for the same reason (test 1 passes).
+
+The proof was a patch to this repo's own container, reverted afterwards (sha1 of
+`flow_conflict.py` back to the image's). It added `.execution_options(populate_existing=True)`
+to that re-read and logged the in-memory token just before it. Measured:
+- with the patch, test 6's race came out clean in 10 of 10 runs;
+- in 95 of 100 refused claims, the in-memory token was the loser's own `claimed`
+  UUID. The other 5 were losers that reloaded after the winner committed.
+
+Postgres was not measured. There, `FOR UPDATE` should make a loser reload only after the
+winner commits, which would close the window; that is inferred from the mechanism.
+
+**How often it shows, on `1.14.0.dev48`:**
+- **Playwright, one race per test** (test 6 before #2577): the defect showed in 19 of 20
+  runs (two bursts of 10).
+- **Standalone repro** (stdlib threads released by a barrier, the script attached to the
+  upstream report): a phantom token in 20 of 20 rounds with 6 writers, and 20 of 20
+  with 2.
+
+Earlier measurements:
+
+| Build | Harness | Races with a phantom token |
+|---|---|---|
+| `dev7` | raw `curl` | 10 of 10 two-writer races; 4 or 5 of the 5 losers in each six-writer round |
+| `dev32` | Playwright | 4 of 4 for #2525, and 20 of 20 in its review |
+| `dev32` | raw `curl` processes | 1 of 23, and 1 of 6 |
+| `dev38` (VM daily of 2026-11-25) | Playwright | the single-race test came out clean on 1 of 2 attempts |
 
 **What the test does about it.** The race is split into two tests, so the
 guarantee that holds is not hidden behind the one that does not:
 
 - **Test 5** asserts the lost-update guarantee itself: one `200`, five `409`, no
   `5xx`, and the winner's graph stored. It is green.
-- **Test 6** asserts that every loser's `409` names the real current token. It is
-  wrapped in `test.fail()` citing this defect, so it passes while the defect is
-  present. It **turns red the day upstream fixes it**, which is the signal to
-  remove the `test.fail()`. Because Playwright fails a `test.fail()` test that
-  unexpectedly passes, the assertion stays falsifiable in both directions.
-  One phantom token is enough for the expected failure. Measured with `curl` on
-  `1.14.0.dev7`, in three six-writer rounds, 4, 5 and 5 of the 5 losers carried
-  one. The assertion also failed in all four Playwright runs of the original
-  combined test.
-
-  One case `test.fail()` cannot tell apart: a race where every loser happens to
-  report the right token. On `1.14.0.dev7` that was never observed (0 of 10
-  two-writer races, 0 of those six-writer runs). **On `1.14.0.dev32` it is the
-  common outcome of a bare race**: under raw `curl` the #2525 review saw a phantom
-  token in only 1 of 23 and 1 of 6 races. The Playwright test reproduced the
-  defect in every local run (20 of 20 in the review, 4 of 4 for #2525; the VM daily on
-  `1.14.0.dev38` then missed it once, see the owner paragraph above), presumably because
-  its writers fire from one `request` context in the same tick, which keeps the
-  race tighter than separate `curl` processes; that is inferred, not measured.
-  **The risk:** if the harness ever races the way bare `curl` does (a slower host,
-  a change in how `race()` dispatches), the test sees a clean race, `test.fail()`
-  reports an unexpected pass, and the VM daily auto-removes `@stable` with the
-  defect still live. If that happens, re-measure before treating it as a fix.
+- **Test 6** asserts that every loser's `409` names the real current token.
+  - It is wrapped in `test.fail()` citing `LE-3603`, so it passes while the defect is
+    present.
+  - It **turns red the day upstream fixes it**, which is the signal to remove the
+    `test.fail()`. Because Playwright fails a `test.fail()` test that unexpectedly
+    passes, the assertion stays falsifiable in both directions.
+  - **Three races, each on its own flow (#2577).** A single race came out clean 1 time
+    in 20 on `dev48` with the defect live. Under `test.fail()` that is an unexpected
+    pass, which the VM daily would treat as a red and answer by auto-removing `@stable`.
+    The test now runs the race three times and expects every one of them to be clean.
+    One phantom token in any race is enough for the expected failure. At today's clean
+    rate, three clean races in a row is roughly 1 in 8,000, if the races are independent
+    (not measured).
+  - After the upstream fix, the same three races make a stronger plain assertion than
+    one race did.
+  - If test 6 ever passes unexpectedly, re-measure with the standalone repro before
+    treating it as a fix.
 
 ---
 
@@ -213,9 +229,11 @@ with a value of `n` the row does not hold yet.
 
 6. **Concurrent losers are told the real current token** (`test.fail()`, see
    *Known product defect*).
-   - Same race as test 5.
-   - Every `409`'s `current_version_token` equals the final `version-state`
-     token. It does not today, so this test is expected to fail.
+   - Three rounds. Each creates its own flow and runs the same race as test 5.
+   - In every round, exactly five `409`s answer, and each one's
+     `current_version_token` equals that flow's final `version-state` token. It
+     does not today, so this test is expected to fail. The first round that
+     carries a phantom token ends it.
 
 7. **`fork` copies inertly; `overwrite` is guarded and archives the replaced graph.**
    - **`fork`.** Snapshot the source's `{name, data, version_token}`, then
@@ -249,7 +267,9 @@ with a value of `n` the row does not hold yet.
   - expect `200` on `not-a-uuid`;
   - expect `409` without `If-Match`;
   - expect two winners;
-  - expect `0` version entries after the overwrite.
+  - expect `0` version entries after the overwrite;
+  - for test 6, compare each reported token with itself instead of the row's. The
+    body then always passes, and `test.fail()` must report it as an unexpected pass.
 - The declared coverage matches what the fixture recorded.
 - Zero flows named `flow-version-precondition*` are left behind.
 
@@ -263,6 +283,6 @@ with a value of `n` the row does not hold yet.
 - `src/backend/base/langflow/api/v1/flow_conflict_routes.py`: `version-state`, `fork`, `overwrite` (`428` without `If-Match`).
 - `src/backend/base/langflow/api/v1/flow_fork.py`: `build_fork_payload`, which neutralises the copy.
 - `src/backend/base/langflow/api/v1/flows.py`: `update_flow`, which parses `If-Match`.
-- `src/backend/base/langflow/api/v1/flows_helpers.py`: `_patch_flow`, where only a graph change claims the token.
+- `src/backend/base/langflow/api/v1/flows_helpers.py`: `_patch_flow`, where only a graph change claims the token, after `lock_flow_for_update()` reloads the flow (the window of the known defect).
 - `src/backend/base/langflow/api/v1/flow_version.py`: the versions list and read that `overwrite` archives into.
 - No provider key, no model, no network egress.
