@@ -2,7 +2,8 @@
 Description=Schedule for the OpenShift lane's absence alarm, 23:55 UTC on weekdays
 
 [Timer]
-# After the unit's own TimeoutStartSec (2h45 from 21:00, so 23:45), on the same UTC day.
+# After the unit's TimeoutStartSec plus TimeoutStopSec (2h20 + 25 min from 21:00, so
+# 23:45), on the same UTC day.
 # Shipped, and NOT enabled while the lane runs in parallel with the daily: its alarm posts
 # to Slack, and the lane has no consequence until the switch is decided (#2642).
 OnCalendar=Mon..Fri 23:55 UTC

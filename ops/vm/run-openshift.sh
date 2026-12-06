@@ -47,8 +47,12 @@
 #   <hook> start | stop   one shard's backend, the provisioned target's contract
 #                         (scripts/start-langflow-provisioned.sh, docs/infra/daily-lane.md).
 #
-# Each verb runs under a budget this script enforces, as the provisioned starter does:
-# past it the hook gets SIGALRM and the verb has failed.
+# Each verb runs under a budget this script enforces, in a process group of its own: past
+# the budget the whole group gets SIGTERM, then SIGKILL 10 s later, and the verb has
+# failed. The group, not only the hook: a `crc start` the hook left running would fight
+# the cluster-down that cleanup runs next. The verb starts with SIGTERM at its default
+# action even when the caller ignores it (routine.sh's EXIT trap does, while cleanup
+# runs), so a hook may signal its own children.
 #
 # ## The cluster is never left on
 #
@@ -93,12 +97,31 @@ openshift_hook_problem() {
   [ -f "$hook" ] && [ -x "$hook" ] || echo "OPENSHIFT_HOOK is not an executable file: $hook"
 }
 
-# openshift_hook_run <budget_s> <verb>: the hook's verb, killed with SIGALRM past the
-# budget. perl's alarm rather than timeout(1), as in start-langflow-provisioned.sh.
+# openshift_hook_run <budget_s> <verb>: the hook's verb in its own process group, the
+# group stopped past the budget (exit 142, as for an alarm). perl rather than timeout(1),
+# which macOS does not ship, as in start-langflow-provisioned.sh.
 openshift_hook_run() {
   local budget="$1" verb="$2"
-  perl -e 'alarm shift @ARGV; exec { $ARGV[0] } @ARGV or die "cannot run $ARGV[0]: $!\n"' \
-    "$budget" "$OS_HOOK" "$verb"
+  perl -e '
+    my $budget = shift @ARGV;
+    my $pid = fork() // die "cannot fork: $!\n";
+    if ($pid == 0) {
+      setpgrp(0, 0);
+      $SIG{TERM} = $SIG{INT} = "DEFAULT";
+      exec { $ARGV[0] } @ARGV or die "cannot run $ARGV[0]: $!\n";
+    }
+    local $SIG{ALRM} = sub {
+      print STDERR "the hook ran past its ${budget}s budget: stopping its process group\n";
+      kill "TERM", -$pid;
+      sleep 10;
+      kill "KILL", -$pid;
+      waitpid($pid, 0);
+      exit 142;
+    };
+    alarm $budget;
+    waitpid($pid, 0);
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+  ' "$budget" "$OS_HOOK" "$verb"
 }
 
 openshift_positive() {
@@ -159,6 +182,10 @@ main() {
   OS_HOOK="$(openshift_hook_path)"
   why="$(openshift_hook_problem "$OS_HOOK")"
   [ -z "$why" ] || routine_end failed "$why"
+  # The provider keys come from the secrets file; without it the suite would list fewer
+  # specs and the comparison would charge OpenShift with the difference.
+  local secrets="${E2E_ROUTINE_SECRETS:-/root/.e2e-secrets}"
+  [ -r "$secrets" ] || routine_end failed "$secrets is missing or unreadable: no provider keys for the run"
 
   # --- what it compares with: today's daily, before waiting for anything -------------
   local meta
@@ -215,17 +242,23 @@ main() {
   local official_ledger="${OPENSHIFT_OFFICIAL_LEDGER:-${XDG_STATE_HOME:-$HOME/.local/state}/langflow-e2e}"
   mkdir -p "$ledger" "$RT_STATE/runs"
   echo "--- run-e2e.sh (provisioned, langflow-nightly:$version) ---"
+  # The daily balances its shards on the official ledger's durations (run-daily.sh,
+  # USE_LEDGER_DURATIONS=1). The same table here gives the same partition, so a failure
+  # that cascades inside one shard has the same neighbours on both sides.
+  if [ -f "$official_ledger/spec-durations.json" ]; then
+    cp -f "$official_ledger/spec-durations.json" "$ledger/spec-durations.json"
+  else
+    echo "WARNING: no $official_ledger/spec-durations.json: the shards are balanced on the tracked table, not the daily's"
+  fi
   local code=0
   (
     set +u
     # The provider keys, and nothing that can publish (run-shadow.sh says why both the
     # credentials and gh's stored login are taken away, not only the switches).
-    # Exported whether or not each line says `export`: run-e2e.sh reads them from its
-    # environment.
-    set -a
+    # Sourced as the shadow sources it: what the file exports reaches the run, and
+    # nothing else.
     # shellcheck disable=SC1090
-    [ -r "${E2E_ROUTINE_SECRETS:-/root/.e2e-secrets}" ] && . "${E2E_ROUTINE_SECRETS:-/root/.e2e-secrets}"
-    set +a
+    . "$secrets"
     unset SOURCE_PUSH_TOKEN GH_TOKEN GITHUB_TOKEN QA_E2E_AUTOMATION_TOKEN SUPABASE_SERVICE_ROLE_KEY SLACK_WEBHOOK_URL
     unset GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY_FILE
     mkdir -p "$RT_STATE/no-gh-login"
@@ -239,12 +272,14 @@ main() {
     export BASE_PORT=7870 SHARDS=4 ECHO_PORT=8080 OLLAMA_PORT=11434
     export WORKFLOW_ID=daily-stable-vm-openshift LEDGER_DIR="$ledger" RUNS_ROOT="$RT_STATE/runs"
     export CREATE_ISSUE=0 AUTO_REMOVE=0 HISTORY_TO_SOURCE=0 NOTIFY_SLACK=0 NOTIFY_SLACK_ALWAYS=0 POST_QA_PLATFORM=0
-    export CHECK_MIRROR=0 E2E_LANES=""
+    export CHECK_MIRROR=0 E2E_LANES="" USE_LEDGER_DURATIONS=1
     # The daily's pair, declared rather than re-rotated: same day, same provider and model.
     [ -n "$provider" ] && export DECLARED_MODEL_PROVIDER="$provider"
     [ -n "$model" ] && export DECLARED_MODEL_ID="$model"
     unset LANGFLOW_SRC_RUN_CMD LANGFLOW_SRC_FRONTEND_DIR TARGET_VENV PREPARE_TARGET
-    cd "$wt" && ./scripts/run-e2e.sh
+    # exec: on SIGTERM the run's own cleanup (each shard's `stop`, its report) finishes
+    # before this shell's trap brings the cluster down, instead of racing it.
+    cd "$wt" && exec ./scripts/run-e2e.sh
   ) 8>&- || code=$?
   routine_set RUN_EXIT "$code"
   echo "--- run-e2e.sh exit=$code ---"

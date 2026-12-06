@@ -9,5 +9,5 @@ Type=oneshot
 # systemd sets no HOME for a system service (#1715).
 Environment=HOME=/root
 ExecStart=/root/e2e-qa/ops/vm/run-openshift.sh safety-stop
-# The lane's own stop (17 min) and then the cluster's (15 min), in the worst case.
-TimeoutStartSec=35min
+# The lane's own stop (25 min) and then the cluster's (15 min), in the worst case.
+TimeoutStartSec=42min

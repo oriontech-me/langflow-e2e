@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { writeFileSync, readFileSync, mkdirSync, copyFileSync, existsSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync, copyFileSync, existsSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "./lib/tmp-dir.mjs";
@@ -41,7 +41,7 @@ const git = (cwd, ...args) => {
  * routineActive: what systemctl says of e2e-routine-openshift.service (safety stop)
  * env:          extra environment for the routine
  */
-function lane({ daily = {}, heavyBusy = false, hook = "env", upExit = 0, downExit = 0, upSleep = 0, runExit = 0, compareExit = 0, divergences = 2, routineActive = "inactive", env = {} } = {}) {
+function lane({ daily = {}, heavyBusy = false, hook = "env", upExit = 0, downExit = 0, upSleep = 0, upOrphan = false, durations = true, secretsFile = true, runExit = 0, compareExit = 0, divergences = 2, routineActive = "inactive", env = {} } = {}) {
   const dir = makeTempDir("run-openshift-");
   const calls = join(dir, "calls.log");
   const runEnv = join(dir, "run-env.log");
@@ -54,7 +54,7 @@ function lane({ daily = {}, heavyBusy = false, hook = "env", upExit = 0, downExi
   stub(
     join(repo, "scripts", "run-e2e.sh"),
     `echo "run-e2e" >> ${q(calls)}
-{ echo "PWD=$PWD"; echo "HEAD=$(git rev-parse HEAD)"; env | grep -E '^(TARGET_|LANGFLOW_|BACKEND_|BASE_PORT|SHARDS|ECHO_PORT|OLLAMA_PORT|WORKFLOW_ID|LEDGER_DIR|RUNS_ROOT|CREATE_ISSUE|AUTO_REMOVE|HISTORY_TO_SOURCE|NOTIFY_|POST_QA_PLATFORM|CHECK_MIRROR|E2E_LANES|DECLARED_|GH_|GITHUB_|SLACK_|SOURCE_PUSH|SUPABASE|OPENAI_)' | sort; } > ${q(runEnv)}
+{ echo "PWD=$PWD"; echo "HEAD=$(git rev-parse HEAD)"; echo "DURATIONS=$(cat "$LEDGER_DIR/spec-durations.json" 2>/dev/null)"; env | grep -E '^(NOT_EXPORTED|USE_LEDGER_DURATIONS|TARGET_|LANGFLOW_|BACKEND_|BASE_PORT|SHARDS|ECHO_PORT|OLLAMA_PORT|WORKFLOW_ID|LEDGER_DIR|RUNS_ROOT|CREATE_ISSUE|AUTO_REMOVE|HISTORY_TO_SOURCE|NOTIFY_|POST_QA_PLATFORM|CHECK_MIRROR|E2E_LANES|DECLARED_|GH_|GITHUB_|SLACK_|SOURCE_PUSH|SUPABASE|OPENAI_)' | sort; } > ${q(runEnv)}
 exit ${runExit}`,
   );
   writeFileSync(
@@ -89,8 +89,10 @@ process.exit(${compareExit});
     hookPath,
     `echo "hook $1" >> ${q(calls)}
 case "$1" in
-  cluster-up) echo $$ > ${q(join(dir, "hook.pid"))}; ${upSleep ? `exec sleep ${upSleep}` : `exit ${upExit}`} ;;
-  cluster-down) exit ${downExit} ;;
+  cluster-up) echo $$ > ${q(join(dir, "hook.pid"))}
+    ${upOrphan ? `sleep 300 & echo $! > ${q(join(dir, "child.pid"))}` : ""}
+    ${upSleep ? `exec sleep ${upSleep}` : `exit ${upExit}`} ;;
+  cluster-down) echo "hook-term-disposition [$(perl -e 'print $SIG{TERM} // "DEFAULT"')]" >> ${q(calls)}; exit ${downExit} ;;
   *) exit 64 ;;
 esac`,
   );
@@ -111,7 +113,12 @@ exit 0`,
 
   // The secrets file sets a provider key and every credential that can publish.
   const secrets = join(dir, "secrets");
-  writeFileSync(secrets, "OPENAI_API_KEY=sk-test\nSLACK_WEBHOOK_URL=https://hooks.example.invalid/x\nGH_TOKEN=ghp_x\nGITHUB_TOKEN=ghp_y\nSOURCE_PUSH_TOKEN=s\nSUPABASE_SERVICE_ROLE_KEY=k\nGITHUB_APP_ID=1\n");
+  writeFileSync(secrets, ["OPENAI_API_KEY=sk-test", "SLACK_WEBHOOK_URL=https://hooks.example.invalid/x", "GH_TOKEN=ghp_x", "GITHUB_TOKEN=ghp_y", "SOURCE_PUSH_TOKEN=s", "SUPABASE_SERVICE_ROLE_KEY=k", "GITHUB_APP_ID=1"].map((l) => `export ${l}\n`).join("") + "NOT_EXPORTED=1\n");
+  if (!secretsFile) rmSync(secrets);
+  // The official ledger, with the durations the daily balances its shards on.
+  const official = join(dir, "official-ledger");
+  mkdirSync(official);
+  if (durations) writeFileSync(join(official, "spec-durations.json"), '{"a.spec.ts":12}');
   const laneFile = join(dir, "lane");
   writeFileSync(laneFile, hook === "lane" ? `ISSUE_REPO=x/y\nexport OPENSHIFT_HOOK="${hookPath}"\n` : "ISSUE_REPO=x/y\n");
 
@@ -134,6 +141,7 @@ exit 0`,
     OPENSHIFT_DAILY_RUNS: runs,
     OPENSHIFT_WAIT_BUDGET_S: "1",
     XDG_STATE_HOME: join(dir, "xdg"),
+    OPENSHIFT_OFFICIAL_LEDGER: official,
     ...hookEnv,
     ...env,
   };
@@ -163,7 +171,7 @@ test("a quiet evening: the cluster comes up, the daily's suite runs on it, it is
   assert.equal(result.SUITE, sha);
   assert.match(result.DAILY_RUN, /T080014Z$/, "the later re-run without a version must not replace the daily");
   // Up before the run, down after the comparison, nothing else of the hook's.
-  const order = calls.filter((c) => /^(hook|run-e2e|compare)/.test(c)).map((c) => c.split(" ").slice(0, 2).join(" "));
+  const order = calls.filter((c) => /^(hook |run-e2e|compare)/.test(c)).map((c) => c.split(" ").slice(0, 2).join(" "));
   assert.deepEqual(order, ["hook cluster-up", "run-e2e", "compare --history", "compare --history", "hook cluster-down"]);
   assert.ok(result.CLUSTER_UP_S !== undefined && result.CLUSTER_DOWN_S !== undefined);
 
@@ -192,6 +200,11 @@ test("a quiet evening: the cluster comes up, the daily's suite runs on it, it is
     assert.equal(runEnv[k], undefined, `${k} reached the run`);
   }
   assert.match(runEnv.GH_CONFIG_DIR, /no-gh-login$/);
+  // Sourced, not auto-exported: what the file does not export stays out of the run.
+  assert.equal(runEnv.NOT_EXPORTED, undefined);
+  // The daily's partition: its ledger's durations, copied, and used.
+  assert.equal(runEnv.USE_LEDGER_DURATIONS, "1");
+  assert.equal(runEnv.DURATIONS, '{"a.spec.ts":12}');
   // The comparison: this lane against the official daily, on today's date.
   const cmp = calls.find((c) => c.startsWith("compare "));
   assert.match(cmp, /--vm-workflow daily-stable-vm-openshift/);
@@ -221,6 +234,21 @@ test("a daily with no full suite commit, or a version that is not one, fails bef
     assert.equal(result.STATUS, "failed", JSON.stringify(daily));
     assert.deepEqual(hookCalls(calls), []);
   }
+});
+
+test("no durations table in the official ledger: the run still goes, on the tracked table, and says so", () => {
+  const { result, runEnv, log } = lane({ durations: false }).run();
+  assert.equal(result.STATUS, "green");
+  assert.equal(runEnv.DURATIONS, "");
+  assert.match(log, /balanced on the tracked table/);
+});
+
+test("no secrets file: failed before the turn, and the cluster is not touched", () => {
+  const { result, calls } = lane({ secretsFile: false }).run();
+  assert.equal(result.STATUS, "failed");
+  assert.match(result.REASON, /missing or unreadable/);
+  assert.ok(!calls.includes("run-e2e"));
+  assert.deepEqual(hookCalls(calls), []);
 });
 
 test("the machine busy: skipped, and a cluster that may be the holder's work is left alone", () => {
@@ -276,6 +304,21 @@ test("a cluster-up that hangs is cut off at its budget, and the cluster is broug
   assert.deepEqual(hookCalls(calls), ["cluster-up", "cluster-down"]);
 });
 
+test("past the budget the hook's whole process group is stopped, not only the hook", () => {
+  const l = lane({ upSleep: 30, upOrphan: true, env: { OPENSHIFT_UP_TIMEOUT_S: "2" } });
+  const { result } = l.run();
+  assert.equal(result.STATUS, "failed");
+  const child = Number(readFileSync(join(l.dir, "child.pid"), "utf8"));
+  let alive = true;
+  try {
+    process.kill(child, 0);
+  } catch {
+    alive = false;
+  }
+  if (alive) process.kill(child, "SIGKILL");
+  assert.equal(alive, false, "the hook's child outlived the budget: it would race the cluster-down");
+});
+
 test("a cluster that will not go down turns any verdict into failed, and keeps what the run concluded", () => {
   const { r, result } = lane({ downExit: 5 }).run();
   assert.equal(r.status, 3);
@@ -307,6 +350,9 @@ test("stopped mid-run (the daily's SIGTERM): failed, and the cluster goes down o
   assert.equal(code, 3);
   assert.equal(result.STATUS, "failed");
   assert.equal(hookCalls(seen).at(-1), "cluster-down");
+  // routine.sh ignores TERM while cleanup runs; the hook must not inherit that.
+  const disp = seen.find((c) => c.startsWith("hook-term-disposition"));
+  assert.equal(disp, "hook-term-disposition [DEFAULT]", "cluster-down ran with SIGTERM ignored");
 });
 
 test("safety stop: a lane still running is stopped, and the cluster is brought down whoever started it", () => {

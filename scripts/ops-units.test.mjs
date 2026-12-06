@@ -313,9 +313,14 @@ test("the OpenShift lane ends inside its UTC day, before its watchdog looks (#26
     const m = /(\d\d):(\d\d) UTC$/.exec(c);
     return Number(m[1]) * 60 + Number(m[2]);
   };
-  const t = /^(\d+)h(?:(\d+)min)?$/.exec(directives(read("e2e-routine-openshift.service"), "TimeoutStartSec")[0]);
+  const svc = read("e2e-routine-openshift.service");
+  const t = /^(\d+)h(?:(\d+)min)?$/.exec(directives(svc, "TimeoutStartSec")[0]);
   assert.ok(t, "TimeoutStartSec is not in h/min");
-  const end = hm(run) + Number(t[1]) * 60 + Number(t[2] ?? 0);
+  const stop = /^(\d+)min$/.exec(directives(svc, "TimeoutStopSec")[0]);
+  assert.ok(stop, "TimeoutStopSec is not in minutes");
+  // A run cut off at its timeout writes its result only after its cleanup, which brings
+  // the cluster down: the stop counts too.
+  const end = hm(run) + Number(t[1]) * 60 + Number(t[2] ?? 0) + Number(stop[1]);
   assert.ok(end < hm(watch), "the watchdog can look at a run still inside its timeout");
   assert.ok(hm(watch) < 24 * 60, "the watchdog would look on another UTC day than the run");
   // Outside the morning window.

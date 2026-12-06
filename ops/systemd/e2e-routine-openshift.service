@@ -16,8 +16,9 @@ ExecStart=/root/e2e-qa/ops/vm/run-openshift.sh
 SuccessExitStatus=2 4
 # Up to 30 min waiting for its turn, up to 20 for the cluster, then the run: about 13 min
 # to recreate the backends and 37 for the suite (phase 11, 2026-12-04), and the cluster's
-# stop. Ends before 23:45 UTC, so its watchdog reads a finished day.
-TimeoutStartSec=2h45min
-# Cleanup brings the cluster down on SIGTERM too: about 4.5 min loaded, up to the hook's
-# 15-min budget.
-TimeoutStopSec=17min
+# stop: about 1h40 on a day with no wait. With TimeoutStopSec, a run cut off at its
+# timeout still writes its result by 23:45 UTC, before its watchdog looks.
+TimeoutStartSec=2h20min
+# On SIGTERM the run's own cleanup (each shard's stop, its report) finishes first, then
+# the cluster goes down: about 4.5 min loaded, up to the hook's 15-min budget.
+TimeoutStopSec=25min

@@ -20,7 +20,7 @@ here, which is what makes `diff` a meaningful check (see *Verify*).
 | `e2e-destination-reachability-announce.service` + `.timer` | 07:30 UTC on weekdays, `Persistent=false`: posts if the destination host is unreachable **now**, whatever the streak. While an outage lasts, this is its daily reminder |
 | `e2e-routine-<name>.service` + `.timer` | a **scheduled routine** moved off Actions (stage 3): the shape is `ops/vm/lib/routine.sh`, see *Scheduled routines* below |
 | `e2e-routine-watchdog@.service` + `e2e-routine-<name>-watchdog.timer` | the **absence alarm** of one routine, the instance being its name; one template, one timer per routine |
-| `e2e-openshift-safety-stop.service` + `.timer` | 06:45 UTC on weekdays, `Persistent=true`: the OpenShift Local cluster is never on in the daily's window, whoever started it (#2642, *Scheduled routines*). Not a routine, and not named like one |
+| `e2e-openshift-safety-stop.service` + `.timer` | 06:30 UTC on weekdays, `Persistent=true`: the OpenShift Local cluster is never on in the daily's window, whoever started it (#2642, *Scheduled routines*). Not a routine, and not named like one |
 
 ## Two asymmetries that look like inconsistencies and are not
 
@@ -470,7 +470,7 @@ parallel with the daily: no issue, no Slack, no `@stable` removal, its own ledge
 `green` whenever a comparison was produced, red suite or not (the daily's red is the
 product's), with the number of differences in `DIVERGENCES`; `failed` when the machine
 could not do its part, including a cluster that would not go down; `skipped` with no daily
-today. Its watchdog's timer ships and stays disabled until the switch is decided: its alarm
+today. The shards are balanced on the official ledger's `spec-durations.json`, copied into its own, so the partition is the daily's. Its watchdog's timer ships and stays disabled until the switch is decided: its alarm
 posts to Slack. The daily's scheduled lanes (destructive, serving, background) are not run
 here, so their tests appear in the comparison as the daily's alone. The version check is run-e2e.sh's own, upstream's nightly resolution (`docs/infra/daily-lane.md`): nightlies are published in the early UTC morning, so at 21:00 it names the build the daily served, and on a day it does not, the run fails the check and the result says so.
 
@@ -479,12 +479,12 @@ executable on the machine, `OPENSHIFT_HOOK` in `/root/.e2e-lane` (an absolute pa
 answers `cluster-up` (running, API answering; also after a reboot, since the cluster does
 not come back by itself), `cluster-down` (**off** when it returns, waited for and verified,
 never `--force` first; idempotent), and the provisioned target's `start` / `stop` for one
-shard port (`docs/infra/daily-lane.md`). The wrapper cuts each verb off at its budget:
+shard port (`docs/infra/daily-lane.md`). The wrapper runs each verb in a process group of its own, with SIGTERM at its default action, and stops the whole group at its budget:
 `OPENSHIFT_UP_TIMEOUT_S` (1200), `OPENSHIFT_DOWN_TIMEOUT_S` (900),
 `OPENSHIFT_BACKEND_START_TIMEOUT_S` (1800, per shard: recreating four instances took about
 13 min in phase 11). **The cluster is never left on**: the routine's cleanup brings it down
 whenever it took its turn, however it ended (a run that only waited touches nothing), and
-`e2e-openshift-safety-stop.timer` (06:45 UTC on weekdays, `Persistent=true`) runs
+`e2e-openshift-safety-stop.timer` (06:30 UTC on weekdays, `Persistent=true`) runs
 `run-openshift.sh safety-stop`, which stops the routine if it is somehow still running and
 brings the cluster down whoever started it. That unit is deliberately not named
 `e2e-routine-*`, and a stop that fails leaves it `failed` in `systemctl --failed`.
