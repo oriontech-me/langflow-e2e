@@ -37,9 +37,10 @@
  * price, and nothing claims a rate was in effect during a period the platform
  * holds no data for.
  *
- * This follows the precedent already set in the file itself: claude-sonnet-5's
- * first band documents its own `since` as "the earliest date this table needs to
- * answer for, not a verified launch date". Same reasoning, applied to flat rates.
+ * This follows a precedent the file itself set: until #2629 made that entry flat,
+ * claude-sonnet-5's first band documented its own `since` as "the earliest date
+ * this table needs to answer for, not a verified launch date". Same reasoning,
+ * applied to flat rates.
  *
  * IF A RATE IS EVER CORRECTED RETROACTIVELY, DO NOT EDIT A FLAT ENTRY IN PLACE:
  * convert it to a dated-bands array so the old rate keeps pricing the runs it

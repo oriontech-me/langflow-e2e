@@ -180,8 +180,8 @@ const CANDIDATE_PREFS: Record<string, RegExp[]> = {
   // Haiku-first (#1171). The Anthropic entry is the one place in this map where
   // the leading model is chosen for PRICE rather than only for agent
   // compatibility, so the reasoning is worth stating: `claude-haiku-4-5` is
-  // $1/$5 per MTok against `claude-sonnet-5` at $2/$10 (introductory, through
-  // 2026-08-31) and $3/$15 after — 2x today, 3x from September. After #1185's
+  // $1/$5 per MTok against `claude-sonnet-5` at $2/$10, half the price. (Anthropic
+  // cancelled the increase to $3/$15 announced for 2026-09-01, #2629.) After #1185's
   // weekday rotation, Anthropic runs twice a week but carries ~87% of the
   // daily's remaining agentic spend, because it is ~13x the openai target's
   // price. That makes this the dominant cost lever left on the lane.
