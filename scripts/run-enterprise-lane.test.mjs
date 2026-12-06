@@ -10,11 +10,14 @@
 //   - the image is built ONCE, at the resolved commit, before any variant starts, and a
 //     failed build or an unresolvable ref stops the lane before it starts anything;
 //   - each variant starts with its own knobs and container names, on one port, and
-//     runs exactly its spec files under PW_ENTERPRISE=1, with LANGFLOW_EE_PASSWORD
-//     unset whatever the caller's environment holds;
+//     runs exactly its spec files under PW_ENTERPRISE=1, with the pinned identity and
+//     nothing a manual session left in the caller's environment (a password, RBAC,
+//     a blocklist, a TTL);
 //   - a variant that does not start does not stop the others, and breaks the lane;
 //   - a test skipped in every variant breaks the lane; a failed test makes it red;
-//   - the map is checked before the build: an unmapped spec builds nothing;
+//   - the map is checked before the build: an unmapped spec builds nothing, and neither
+//     does a variant subset that splits a spec, another Enterprise container running,
+//     or a --stable run with nothing promoted (which is `empty`, not green);
 //   - the lane's containers are removed, and with ENTERPRISE_PRUNE=1 the image and the
 //     build cache too.
 import { test } from "node:test";
@@ -85,14 +88,18 @@ esac
 exit 0`,
   );
   stub("curl", `echo '{"version":"9.9.0.test"}'`);
+  stub("sleep", `echo "sleep $*" >> "${calls}"`);
   // Playwright: the listing for --list; otherwise one test per spec file passed, its
   // status chosen by FAKE_FAIL_FILE / FAKE_SKIP_FILE, written where the JSON reporter
   // is told to write.
   stub(
     "npx",
-    `if printf '%s\\n' "$@" | grep -qx -- --list; then cat "${join(dir, "listing.json")}"; exit 0; fi
+    `if printf '%s\\n' "$@" | grep -qx -- --list; then
+  if printf '%s\\n' "$@" | grep -q '@stable'; then echo '{"config":{"rootDir":"/fake/tests"},"suites":[]}'; else cat "${join(dir, "listing.json")}"; fi
+  exit 0
+fi
 files=$(printf '%s\\n' "$@" | grep '\\.spec\\.ts$' | tr '\\n' ' ')
-echo "pw PW_ENTERPRISE=$PW_ENTERPRISE base=$PLAYWRIGHT_BASE_URL retries=$PLAYWRIGHT_RETRIES eepw=\${LANGFLOW_EE_PASSWORD-unset} files=$files" >> "${calls}"
+echo "pw PW_ENTERPRISE=$PW_ENTERPRISE base=$PLAYWRIGHT_BASE_URL retries=$PLAYWRIGHT_RETRIES eepw=\${LANGFLOW_EE_PASSWORD-unset} su=\${LANGFLOW_SUPERUSER_PASSWORD-unset} ttl=\${LANGFLOW_CLI_LOGIN_CODE_TTL_SECONDS-unset} files=$files" >> "${calls}"
 FILES="$files" node -e '
   const files = process.env.FILES.trim().split(/\\s+/).filter(Boolean);
   const st = (f) => (process.env.FAKE_FAIL_FILE && f.includes(process.env.FAKE_FAIL_FILE)) ? "unexpected"
@@ -107,7 +114,7 @@ FILES="$files" node -e '
   writeFileSync(
     start,
     `#!/usr/bin/env bash
-echo "start build_only=\${LANGFLOW_EE_BUILD_ONLY:-0} ref=$LANGFLOW_EE_REF image=$LANGFLOW_EE_IMAGE port=\${LANGFLOW_EE_PORT:-} container=\${LANGFLOW_EE_CONTAINER:-} pg=\${LANGFLOW_EE_PG_CONTAINER:-} rbac=\${LANGFLOW_EE_RBAC:-0} bypass=\${LANGFLOW_EE_BYPASS:-0} eepw=\${LANGFLOW_EE_PASSWORD:-} blocklist=\${LANGFLOW_CATALOG_COMPONENT_BLOCKLIST:-}" >> "${calls}"
+echo "start build_only=\${LANGFLOW_EE_BUILD_ONLY:-0} ref=$LANGFLOW_EE_REF image=$LANGFLOW_EE_IMAGE port=\${LANGFLOW_EE_PORT:-} container=\${LANGFLOW_EE_CONTAINER:-} pg=\${LANGFLOW_EE_PG_CONTAINER:-} pgport=\${LANGFLOW_EE_PG_PORT:-} su=\${LANGFLOW_SUPERUSER_PASSWORD:-} rbac=\${LANGFLOW_EE_RBAC:-0} bypass=\${LANGFLOW_EE_BYPASS:-0} eepw=\${LANGFLOW_EE_PASSWORD:-} blocklist=\${LANGFLOW_CATALOG_COMPONENT_BLOCKLIST:-}" >> "${calls}"
 if [ "\${LANGFLOW_EE_BUILD_ONLY:-0}" = "1" ]; then [ "\${FAKE_BUILD_FAIL:-0}" = "1" ] && exit 1; exit 0; fi
 [ -n "\${FAKE_START_FAIL:-}" ] && [ "$LANGFLOW_EE_CONTAINER" = "langflow-ee-lane-$FAKE_START_FAIL" ] && exit 1
 echo "$LANGFLOW_EE_CONTAINER" >> "${containers}"
@@ -127,7 +134,12 @@ function run(ctx, env = {}) {
       LANGFLOW_EE_REF: "HEAD",
       ENTERPRISE_START_SCRIPT: ctx.start,
       ENTERPRISE_OUT: ctx.out,
+      // What a manual session leaves exported: none of it may reach a variant.
       LANGFLOW_EE_PASSWORD: "from-the-caller",
+      LANGFLOW_SUPERUSER_PASSWORD: "caller-bootstrap",
+      LANGFLOW_EE_RBAC: "1",
+      LANGFLOW_CATALOG_COMPONENT_BLOCKLIST: "Leftover",
+      LANGFLOW_CLI_LOGIN_CODE_TTL_SECONDS: "5",
       PLAYWRIGHT_JSON_OUTPUT_NAME: "",
       ...env,
     },
@@ -150,12 +162,22 @@ test("a green run builds once at the resolved commit, then starts and runs every
     assert.match(l, new RegExp(`build_only=0 ref=${head} `));
     assert.match(l, / port=7890 /);
   }
-  assert.match(variantStarts[0], /eepw=langflow123/);
+  assert.match(variantStarts[0], /eepw=langflow123 /);
+  for (const l of variantStarts.slice(1)) assert.match(l, /eepw=Langflow123! /, "the caller's password reaches no variant");
+  for (const l of variantStarts) assert.match(l, / su=langflow123 /, "the bootstrap password is pinned");
+  const plain = variantStarts.find((l) => l.includes("lane-default"));
+  assert.match(plain, /rbac=0 bypass=0 /, "a leftover LANGFLOW_EE_RBAC does not reach the default variant");
+  assert.match(plain, /blocklist=$/, "a leftover blocklist does not reach the default variant");
+  assert.match(variantStarts.find((l) => l.includes("lane-rbac")), / pgport=5460 /);
   assert.match(variantStarts.find((l) => l.includes("lane-rbac")), /rbac=1 bypass=0 .* pg=pg-ee-lane-rbac|pg=pg-ee-lane-rbac .*rbac=1 bypass=0/);
   assert.match(variantStarts.find((l) => l.includes("lane-bypass")), /bypass=1/);
   assert.match(variantStarts.find((l) => l.includes("lane-governance")), /blocklist=CombineText/);
   assert.equal(r.pw.length, VARIANT_NAMES.length);
-  for (const l of r.pw) assert.match(l, /^pw PW_ENTERPRISE=1 base=http:\/\/localhost:7890\/ retries=1 eepw=unset /);
+  // After each start, before its specs: the start's logins spent the per-IP budget.
+  const order = r.calls.filter((l) => /^(start build_only=0|sleep|pw )/.test(l)).map((l) => l.split(" ")[0]);
+  assert.deepEqual(order, VARIANT_NAMES.flatMap(() => ["start", "sleep", "pw"]));
+  assert.ok(r.calls.filter((l) => l.startsWith("sleep")).every((l) => l === "sleep 60"));
+  for (const l of r.pw) assert.match(l, /^pw PW_ENTERPRISE=1 base=http:\/\/localhost:7890\/ retries=1 eepw=Langflow123! su=langflow123 ttl=unset /);
   assert.match(r.pw.at(-1), new RegExp(`files=${LADDER} $`), "bypass runs exactly its spec");
   assert.equal(r.summary.status, "green");
   const meta = JSON.parse(readFileSync(join(ctx.out, "run-metadata.json"), "utf8"));
@@ -164,6 +186,12 @@ test("a green run builds once at the resolved commit, then starts and runs every
   assert.equal(meta.ossRevision, "oss-rev-123");
   assert.equal(readFileSync(ctx.containers, "utf8").trim(), "", "every lane container is removed");
   assert.ok(!r.calls.some((l) => l.startsWith("docker builder prune")), "the build cache stays without ENTERPRISE_PRUNE");
+});
+
+test("ENTERPRISE_LOGIN_COOLDOWN_S=0 skips the wait", () => {
+  const r = run(setup(), { ENTERPRISE_LOGIN_COOLDOWN_S: "0" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!r.calls.some((l) => l.startsWith("sleep")));
 });
 
 test("a failed test is red (exit 1) and the summary names it", () => {
@@ -211,6 +239,30 @@ test("a listed spec no variant runs breaks the lane before the build", () => {
   assert.match(r.summary.reasons[0], /brand-new\.spec\.ts/);
 });
 
+test("a variant subset that splits a spec from its other variants is refused before the build", () => {
+  const r = run(setup(), { ENTERPRISE_VARIANTS: "rbac" });
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.equal(r.starts.length, 0);
+  assert.match(r.summary.reasons[0], /also needs bypass/);
+});
+
+test("another Enterprise container running stops the lane before the build", () => {
+  const ctx = setup();
+  writeFileSync(ctx.containers, "langflow-ee-rbac\n");
+  const r = run(ctx);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.equal(r.starts.length, 0);
+  assert.match(r.summary.reasons[0], /another Enterprise container is running: langflow-ee-rbac/);
+});
+
+test("--stable with nothing promoted is empty, exits 0, and builds nothing", () => {
+  const r = run(setup(), { ENTERPRISE_STABLE: "1" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.summary.status, "empty");
+  assert.equal(r.starts.length, 0);
+  assert.match(r.stdout, /Enterprise lane: EMPTY/);
+});
+
 test("ENTERPRISE_VARIANTS runs only those variants", () => {
   const r = run(setup(), { ENTERPRISE_VARIANTS: "rbac,bypass" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -236,7 +288,7 @@ test("ENTERPRISE_PRUNE=1 removes the image and the build cache on exit", () => {
 
 test("usage errors exit 2 before anything runs", () => {
   const ctx = setup();
-  for (const env of [{ LANGFLOW_EE_REPO: "" }, { LANGFLOW_EE_REPO: ctx.dir }, { LANGFLOW_EE_REF: "" }, { ENTERPRISE_PORT: "80" }, { ENTERPRISE_STABLE: "yes" }, { ENTERPRISE_FETCH_BRANCH: "a b" }]) {
+  for (const env of [{ LANGFLOW_EE_REPO: "" }, { LANGFLOW_EE_REPO: ctx.dir }, { LANGFLOW_EE_REF: "" }, { ENTERPRISE_PORT: "80" }, { ENTERPRISE_PG_PORT: "x" }, { ENTERPRISE_LOGIN_COOLDOWN_S: "-1" }, { ENTERPRISE_STABLE: "yes" }, { ENTERPRISE_FETCH_BRANCH: "a b" }]) {
     const r = run(ctx, env);
     assert.equal(r.status, 2, `${JSON.stringify(env)}: ${r.stderr}`);
     assert.equal(r.starts.length, 0);

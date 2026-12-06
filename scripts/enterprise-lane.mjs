@@ -22,11 +22,16 @@
 //
 //   node scripts/enterprise-lane.mjs render <summary.json> [<run-metadata.json>]
 //       the verdict as text.
+//
+//   node scripts/enterprise-lane.mjs scrub
+//       the variables removed from the caller's environment before every build, start
+//       and run (space-separated): what a variant does not set on purpose must not leak
+//       into it from a manual session.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildGrepFilter } from "./build-grep-filter.mjs";
-import { ENTERPRISE_TAG, renderSummary, runLines, selectRuns, summarize } from "./lib/enterprise-lane.mjs";
+import { ENTERPRISE_TAG, SCRUBBED_ENV, renderSummary, runLines, selectRuns, summarize } from "./lib/enterprise-lane.mjs";
 
 /** The lane's --grep. */
 export function laneFilter({ stable = false } = {}) {
@@ -83,8 +88,10 @@ if (process.argv[1] && isMain()) {
       const summary = readJson(args[0]);
       if (!summary) throw new Error(`no summary at ${args[0]}`);
       process.stdout.write(renderSummary(summary, (args[1] && readJson(args[1])) || {}));
+    } else if (mode === "scrub") {
+      process.stdout.write(`${SCRUBBED_ENV.join(" ")}\n`);
     } else {
-      throw new Error(`unknown mode '${mode ?? ""}' (filter, select, runs, summarize or render)`);
+      throw new Error(`unknown mode '${mode ?? ""}' (filter, select, runs, summarize, render or scrub)`);
     }
   } catch (err) {
     process.stderr.write(`[enterprise-lane] ${err instanceof Error ? err.message : String(err)}\n`);

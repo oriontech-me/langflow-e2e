@@ -19,6 +19,8 @@ import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ENTERPRISE_VARIANTS,
+  LANE_IDENTITY,
+  SCRUBBED_ENV,
   VARIANT_NAMES,
   mappedSpecs,
   reportTests,
@@ -109,6 +111,18 @@ test("the governance variant declares every value the governance specs gate on",
   for (const c of constants.filter((c) => c !== "SaaS Pricing")) assert.ok(values.has(c), `the governance variant does not declare '${c}'`);
 });
 
+test("every knob the start script reads is either scrubbed from the caller or set by the executor", () => {
+  const read = [...new Set([...readFileSync(join(REPO, "scripts", "start-langflow-enterprise.sh"), "utf8").matchAll(/\$\{(LANGFLOW_[A-Z_]+):-/g)].map((m) => m[1]))];
+  const setByExecutor = readFileSync(join(REPO, "scripts", "run-enterprise-lane.sh"), "utf8");
+  const leaks = read.filter((k) => !SCRUBBED_ENV.includes(k) && !new RegExp(`\\b${k}="`).test(setByExecutor));
+  assert.deepEqual(leaks, [], "a knob neither scrubbed nor set would reach every variant from the caller's environment");
+});
+
+test("every variable a variant or the pinned identity sets is scrubbed first, so the variant's value is the only one", () => {
+  const keys = new Set([...Object.keys(LANE_IDENTITY), ...ENTERPRISE_VARIANTS.flatMap((v) => [...Object.keys(v.start), ...Object.keys(v.test)])]);
+  assert.deepEqual([...keys].filter((k) => !SCRUBBED_ENV.includes(k)), []);
+});
+
 test("credential-lifecycle runs alone, in a container whose rotation is still pending", () => {
   const first = ENTERPRISE_VARIANTS[0];
   assert.equal(first.name, "first-login");
@@ -155,12 +169,21 @@ test("--stable with nothing promoted is verified and runs nothing", () => {
 });
 
 test("--only restricts the runs and still checks the map whole", () => {
-  const plan = selectRuns(fullListing(), { only: ["bypass"] });
-  assert.equal(plan.verified, true);
-  assert.deepEqual(plan.runs.map((r) => r.name), ["bypass"]);
+  const plan = selectRuns(fullListing(), { only: ["governance", "default"] });
+  assert.equal(plan.verified, true, plan.reason);
+  assert.deepEqual(plan.runs.map((r) => r.name), ["default", "governance"]);
   const typo = selectRuns(fullListing(), { only: ["rbca"] });
   assert.equal(typo.verified, false);
   assert.match(typo.reason, /no variant named rbca/);
+});
+
+test("--only that splits a spec from its other variants is refused: alone, each half would skip the other's tests", () => {
+  for (const [only, needs] of [[["rbac"], "bypass"], [["bypass"], "rbac"]]) {
+    const plan = selectRuns(fullListing(), { only });
+    assert.equal(plan.verified, false, only.join());
+    assert.match(plan.reason, new RegExp(`guard-ladder-and-superuser-bypass\\.spec\\.ts also needs ${needs}`));
+  }
+  assert.equal(selectRuns(fullListing(), { only: ["rbac", "bypass"] }).verified, true);
 });
 
 test("an unreadable listing, or one without a rootDir, is unverified", () => {
@@ -168,12 +191,21 @@ test("an unreadable listing, or one without a rootDir, is unverified", () => {
   assert.equal(selectRuns({ suites: [] }).verified, false);
 });
 
-test("runs lines carry name, start env, test env and files, with '-' for an empty env", () => {
+test("runs lines carry the pinned identity, the variant's own values winning, and '-' for an empty env", () => {
   const lines = runLines(selectRuns(fullListing()));
-  const first = lines[0].split("\t");
-  assert.deepEqual(first.slice(0, 3), ["first-login", "LANGFLOW_EE_PASSWORD=langflow123", "-"]);
-  assert.equal(lines[1].split("\t")[1], "-");
-  assert.equal(lines.find((l) => l.startsWith("governance\t")).split("\t")[1].split(" ").length, 4);
+  const field = (name, i) => lines.find((l) => l.startsWith(`${name}\t`)).split("\t")[i].split(" ");
+  // first-login: started with the lane password equal to the bootstrap one (rotation
+  // pending), tested with the lane password the spec rotates to.
+  assert.ok(field("first-login", 1).includes("LANGFLOW_EE_PASSWORD=langflow123"));
+  assert.ok(!field("first-login", 1).includes("LANGFLOW_EE_PASSWORD=Langflow123!"));
+  assert.ok(field("first-login", 2).includes("LANGFLOW_EE_PASSWORD=Langflow123!"));
+  for (const name of ["default", "rbac"]) {
+    assert.ok(field(name, 1).includes("LANGFLOW_EE_PASSWORD=Langflow123!"), name);
+    assert.ok(field(name, 1).includes("LANGFLOW_SUPERUSER_PASSWORD=langflow123"), name);
+    assert.ok(field(name, 2).includes("LANGFLOW_SUPERUSER=langflow"), name);
+  }
+  assert.equal(field("governance", 1).filter((kv) => /BLOCKLIST|ALLOWLIST/.test(kv)).length, 4);
+  assert.equal(runLines({ runs: [{ name: "x", start: {}, test: {}, files: ["a"] }] })[0], "x\t-\t-\ta");
 });
 
 // ---------------------------------------------------------------------------
@@ -238,9 +270,9 @@ test("an unverified plan is broken whatever ran", () => {
   assert.equal(s.status, "broken");
 });
 
-test("a full run that ran nothing is broken; a --stable run with nothing promoted is not", () => {
+test("a full run that ran nothing is broken; a --stable run with nothing promoted is empty", () => {
   assert.equal(summarize({ verified: true, stable: false, runs: [] }, {}).status, "broken");
-  assert.equal(summarize({ verified: true, stable: true, runs: [] }, {}).status, "green");
+  assert.equal(summarize({ verified: true, stable: true, runs: [] }, {}).status, "empty", "nothing evaluated is never green");
 });
 
 test("the rendered summary names the status, each variant and each failed test", () => {
@@ -274,6 +306,7 @@ test("CLI select, runs and summarize read files and agree with the library", () 
   const dir = makeTempDir("ee-lane-cli-");
   writeFileSync(join(dir, "list.json"), JSON.stringify(fullListing()));
   const sel = cli("select", join(dir, "list.json"), "--only=rbac,bypass");
+  assert.equal(JSON.parse(sel.stdout).verified, true);
   assert.equal(sel.status, 0, sel.stderr);
   writeFileSync(join(dir, "plan.json"), sel.stdout);
   const runs = cli("runs", join(dir, "plan.json")).stdout.trim().split("\n");
@@ -289,6 +322,10 @@ test("CLI select, runs and summarize read files and agree with the library", () 
   const s = JSON.parse(sum.stdout);
   assert.equal(s.status, "broken");
   assert.match(s.reasons.join(" "), /bypass: the instance did not start/);
+});
+
+test("CLI scrub prints the scrubbed variables", () => {
+  assert.deepEqual(cli("scrub").stdout.trim().split(" "), SCRUBBED_ENV);
 });
 
 test("CLI refuses an unknown mode with exit 2", () => {

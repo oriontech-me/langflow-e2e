@@ -25,6 +25,51 @@ export const ENTERPRISE_TAG = "@enterprise";
 export const ENTERPRISE_FLAG = "PW_ENTERPRISE";
 
 /**
+ * The identity every variant is started and tested with, pinned rather than inherited:
+ * the start script seeds the superuser with the bootstrap password and rotates it to
+ * the lane password, and the specs log in with the same two (enterprise-auth.ts,
+ * credential-lifecycle.spec.ts). A caller's exported value, or a `.env` one
+ * (playwright.config.ts loads it without overriding the environment), would otherwise
+ * split the two sides: a container rotated to one password and specs logging in with
+ * another (#2648 review). A variant overrides these in its own `start`/`test`.
+ */
+export const LANE_BOOTSTRAP_PASSWORD = "langflow123";
+export const LANE_PASSWORD = "Langflow123!";
+export const LANE_IDENTITY = {
+  LANGFLOW_SUPERUSER: "langflow",
+  LANGFLOW_SUPERUSER_PASSWORD: LANE_BOOTSTRAP_PASSWORD,
+  LANGFLOW_EE_PASSWORD: LANE_PASSWORD,
+};
+
+/**
+ * Every knob the start script or the specs read that a variant does not set on
+ * purpose: removed from the caller's environment before each start and each run, so a
+ * leftover from a manual session (LANGFLOW_EE_RBAC=1, a blocklist, a TTL) cannot reach
+ * a variant that did not ask for it. The executor sets the container names, ports,
+ * image and ref itself.
+ */
+export const SCRUBBED_ENV = [
+  "LANGFLOW_EE_RBAC",
+  "LANGFLOW_EE_BYPASS",
+  "LANGFLOW_EE_PASSWORD",
+  "LANGFLOW_EE_NETWORK",
+  "LANGFLOW_EE_PG_PORT",
+  "LANGFLOW_SUPERUSER",
+  "LANGFLOW_SUPERUSER_PASSWORD",
+  "LANGFLOW_SECRET_KEY",
+  "LANGFLOW_CATALOG_COMPONENT_BLOCKLIST",
+  "LANGFLOW_CATALOG_TEMPLATE_BLOCKLIST",
+  "LANGFLOW_MODEL_PROVIDER_ALLOWLIST",
+  "LANGFLOW_MODEL_BLOCKLIST",
+  "LANGFLOW_ENTERPRISE_ALLOW_UNLICENSED_TIER_GATES",
+  "LANGFLOW_ALLOW_CUSTOM_COMPONENTS",
+  "LANGFLOW_WORKERS",
+  "LANGFLOW_ADD_PROJECTS_TO_MCP_SERVERS",
+  "LANGFLOW_CLI_LOGIN_CODE_TTL_SECONDS",
+  "LANGFLOW_EE_BUILD_ONLY",
+];
+
+/**
  * In order. `start` is the environment the container is started with (the start
  * script's knobs); `test` is the environment the specs run with, beside
  * PW_ENTERPRISE=1 and PLAYWRIGHT_BASE_URL, which the executor sets for every variant.
@@ -38,7 +83,7 @@ export const ENTERPRISE_VARIANTS = [
     // container started with the lane password equal to the bootstrap one, which leaves
     // the rotation pending. The spec then rotates to the lane password itself.
     name: "first-login",
-    start: { LANGFLOW_EE_PASSWORD: "langflow123" },
+    start: { LANGFLOW_EE_PASSWORD: LANE_BOOTSTRAP_PASSWORD },
     test: {},
     specs: [`${ENT}/auth/credential-lifecycle.spec.ts`],
   },
@@ -178,19 +223,36 @@ export function selectRuns(report, { stable = false, only = [], variants = ENTER
   const unmapped = files.filter((f) => !mapped.has(f));
   const stale = [...mapped.keys()].filter((f) => !perFile.has(f)).map((f) => mapped.get(f));
   const unknownVariants = only.filter((n) => !variants.some((v) => v.name === n));
+  // A spec mapped to several variants has tests each of them alone skips (the guard
+  // ladder: two need rbac, one needs bypass). Running only some of its variants would
+  // leave those tests unevaluated and the lane broken by construction, so it is refused
+  // up front with the variants to add.
+  const split = only.length
+    ? variants
+        .filter((v) => only.includes(v.name))
+        .flatMap((v) => v.specs.map((spec) => ({ spec, missing: variants.filter((o) => o.specs.includes(spec) && !only.includes(o.name)).map((o) => o.name) })))
+        .filter((x) => x.missing.length)
+    : [];
 
   const runs = [];
   for (const v of variants) {
     if (only.length && !only.includes(v.name)) continue;
     const mine = v.specs.filter((s) => perFile.has(abs(s)));
     if (!mine.length) continue;
-    runs.push({ name: v.name, start: v.start, test: v.test, files: mine, tests: mine.reduce((a, s) => a + perFile.get(abs(s)), 0) });
+    runs.push({
+      name: v.name,
+      start: { ...LANE_IDENTITY, ...v.start },
+      test: { ...LANE_IDENTITY, ...v.test },
+      files: mine,
+      tests: mine.reduce((a, s) => a + perFile.get(abs(s)), 0),
+    });
   }
 
   const reasons = [
     unmapped.length ? `${unmapped.length} listed spec file(s) map to no variant: ${unmapped.join(", ")}` : "",
     !stable && stale.length ? `${stale.length} mapped spec file(s) are not in the listing: ${stale.join(", ")}` : "",
     unknownVariants.length ? `no variant named ${unknownVariants.join(", ")} (there are: ${variants.map((v) => v.name).join(", ")})` : "",
+    split.length ? `the chosen variants split a spec from its other variants: ${split.map((x) => `${x.spec} also needs ${x.missing.join(", ")}`).join("; ")}` : "",
   ].filter(Boolean);
   return {
     ...base,
@@ -264,7 +326,10 @@ export function summarize(plan, reports, starts = {}) {
     (plan?.runs || []).length === 0 && plan?.verified !== false && !plan?.stable ? "nothing ran" : "",
   ].filter(Boolean);
 
-  const status = broken.length ? "broken" : tests.failed.length ? "red" : "green";
+  // --stable with nothing promoted runs nothing, honestly: `empty`, never `green`, so a
+  // caller reading only the status cannot take "nothing evaluated" for a pass.
+  const empty = !broken.length && plan?.stable && (plan?.runs || []).length === 0;
+  const status = broken.length ? "broken" : empty ? "empty" : tests.failed.length ? "red" : "green";
   return {
     version: 1,
     status,

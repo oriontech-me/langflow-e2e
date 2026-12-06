@@ -21,6 +21,13 @@
 #   ENTERPRISE_VARIANTS      run only these variants (space- or comma-separated); the
 #                            variant map is still checked whole.
 #   ENTERPRISE_PORT          the one port every variant is started on (7890).
+#   ENTERPRISE_PG_PORT       the host port of the rbac/bypass Postgres (5460), apart from
+#                            the start script's defaults a hand-started variant uses.
+#   ENTERPRISE_LOGIN_COOLDOWN_S  seconds to wait after a variant starts, before its specs
+#                            run (60). EE allows 5 logins per minute per IP, and the
+#                            start script spends 2-3 of them on the superuser's rotation;
+#                            the first spec of a variant that logs in several users then
+#                            met a 429 (the bypass variant, measured on 2026-12-06).
 #   ENTERPRISE_RETRIES       Playwright retries (1: each retry spends the login budget
 #                            the instance rate-limits per IP).
 #   ENTERPRISE_OUT           the run directory (runs/enterprise/<UTC stamp>).
@@ -33,8 +40,15 @@
 # where), <variant>.json (each variant's Playwright JSON report), <variant>.started,
 # logs/, run-metadata.json, summary.json and summary.txt.
 #
-# Exit: 0 green · 1 a test failed · 3 the lane is broken (the ref, the build, a variant
-# that did not start, the map, or a test skipped in every variant it ran in) · 2 usage.
+# Exit: 0 green, or `empty` (ENTERPRISE_STABLE=1 with nothing promoted: summary.json
+# says so) · 1 a test failed · 3 the lane is broken (the ref, the build, a variant that
+# did not start, the map, another Enterprise container running, or a test skipped in
+# every variant it ran in) · 2 usage.
+#
+# The superuser's identity is pinned (scripts/lib/enterprise-lane.mjs, LANE_IDENTITY) and
+# every other knob of the start script and the specs is removed from the caller's
+# environment first (`enterprise-lane.mjs scrub`): a leftover LANGFLOW_EE_RBAC or
+# LANGFLOW_EE_PASSWORD from a manual session must not reach a variant.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,7 +62,9 @@ FETCH_BRANCH="${ENTERPRISE_FETCH_BRANCH:-}"
 STABLE="${ENTERPRISE_STABLE:-0}"
 ONLY="$(printf '%s' "${ENTERPRISE_VARIANTS:-}" | tr ',' ' ')"
 PORT="${ENTERPRISE_PORT:-7890}"
+PG_PORT="${ENTERPRISE_PG_PORT:-5460}"
 RETRIES="${ENTERPRISE_RETRIES:-1}"
+COOLDOWN="${ENTERPRISE_LOGIN_COOLDOWN_S:-60}"
 IMAGE="${ENTERPRISE_IMAGE:-langflow-enterprise:lane}"
 PRUNE="${ENTERPRISE_PRUNE:-0}"
 START_SCRIPT="${ENTERPRISE_START_SCRIPT:-$REPO_ROOT/scripts/start-langflow-enterprise.sh}"
@@ -65,6 +81,8 @@ fi
 case "$STABLE" in 0 | 1) ;; *) usage_error "ENTERPRISE_STABLE must be 0 or 1, got '$STABLE'." ;; esac
 case "$PRUNE" in 0 | 1) ;; *) usage_error "ENTERPRISE_PRUNE must be 0 or 1, got '$PRUNE'." ;; esac
 [[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || usage_error "ENTERPRISE_PORT must be a port number (1024-65535), got '$PORT'."
+[[ "$PG_PORT" =~ ^[0-9]+$ ]] && [ "$PG_PORT" -ge 1024 ] && [ "$PG_PORT" -le 65535 ] || usage_error "ENTERPRISE_PG_PORT must be a port number (1024-65535), got '$PG_PORT'."
+[[ "$COOLDOWN" =~ ^[0-9]+$ ]] || usage_error "ENTERPRISE_LOGIN_COOLDOWN_S must be a non-negative integer, got '$COOLDOWN'."
 [[ "$RETRIES" =~ ^[0-9]+$ ]] || usage_error "ENTERPRISE_RETRIES must be a non-negative integer, got '$RETRIES'."
 [ -x "$START_SCRIPT" ] || usage_error "the start script $START_SCRIPT is not executable."
 
@@ -155,12 +173,21 @@ node scripts/enterprise-lane.mjs select "$OUT/list.json" $STABLE_FLAG $ONLY_FLAG
 PLAN_OK="$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(p.verified?"yes":"no: "+p.reason)' "$OUT/plan.json" 2> /dev/null)"
 [ "$PLAN_OK" = "yes" ] || abort_broken "the variant map does not agree with the listing — ${PLAN_OK#no: }"
 RUNS="$(node scripts/enterprise-lane.mjs runs "$OUT/plan.json")" || abort_broken "could not read the plan's runs"
+SCRUB="$(node scripts/enterprise-lane.mjs scrub)" || abort_broken "could not read the variables to scrub"
+scrub_args=()
+for var in $SCRUB; do scrub_args+=(-u "$var"); done
 
 if [ -n "$RUNS" ]; then
+  # Another Enterprise container beside the lane's: two EE instances have had the kernel
+  # kill one on a small host (see the start script), and a hand-started variant holds
+  # the knobs this run is about to compare. Refuse rather than share the machine.
+  others="$(docker ps --format '{{.Names}}' 2> /dev/null | grep -E '^langflow-ee-' | grep -vE '^langflow-ee-lane-' | tr '\n' ' ')"
+  [ -z "$others" ] || abort_broken "another Enterprise container is running: ${others% } — stop it first"
+
   # --- the image, once ------------------------------------------------------------------
   echo "Building $IMAGE at $EE_COMMIT"
   build_start=$(date +%s)
-  env LANGFLOW_EE_REPO="$EE_REPO" LANGFLOW_EE_REF="$EE_COMMIT" LANGFLOW_EE_IMAGE="$IMAGE" LANGFLOW_EE_BUILD_ONLY=1 \
+  env "${scrub_args[@]}" LANGFLOW_EE_REPO="$EE_REPO" LANGFLOW_EE_REF="$EE_COMMIT" LANGFLOW_EE_IMAGE="$IMAGE" LANGFLOW_EE_BUILD_ONLY=1 \
     "$START_SCRIPT" > "$OUT/logs/build.log" 2>&1 < /dev/null || abort_broken "the EE image did not build (logs/build.log)"
   BUILD_S=$(($(date +%s) - build_start))
   echo "Image ready in ${BUILD_S}s"
@@ -173,9 +200,10 @@ if [ -n "$RUNS" ]; then
     printf '0\n' > "$OUT/$name.started"
     start_args=()
     if [ "$start_env" != "-" ]; then for kv in $start_env; do start_args+=("$kv"); done; fi
-    if ! env ${start_args[@]+"${start_args[@]}"} \
+    if ! env "${scrub_args[@]}" ${start_args[@]+"${start_args[@]}"} \
       LANGFLOW_EE_REPO="$EE_REPO" LANGFLOW_EE_REF="$EE_COMMIT" LANGFLOW_EE_IMAGE="$IMAGE" \
       LANGFLOW_EE_PORT="$PORT" LANGFLOW_EE_CONTAINER="langflow-ee-lane-$name" LANGFLOW_EE_PG_CONTAINER="pg-ee-lane-$name" \
+      LANGFLOW_EE_PG_PORT="$PG_PORT" \
       "$START_SCRIPT" > "$OUT/logs/$name-start.log" 2>&1 < /dev/null; then
       echo "variant $name: the instance did not start (logs/$name-start.log)" >&2
       continue
@@ -186,16 +214,19 @@ if [ -n "$RUNS" ]; then
         | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).version||""))}catch{}})' 2> /dev/null || true)"
       OSS_REVISION="$(docker exec "langflow-ee-lane-$name" cat /app/LANGFLOW_OSS_REVISION 2> /dev/null < /dev/null | tr -d '[:space:]' || true)"
     fi
+    if [ "$COOLDOWN" -gt 0 ]; then
+      echo "variant $name: waiting ${COOLDOWN}s for the login rate-limit window the start spent"
+      sleep "$COOLDOWN"
+    fi
     test_args=()
     if [ "$test_env" != "-" ]; then for kv in $test_env; do test_args+=("$kv"); done; fi
     rc=0
-    # LANGFLOW_EE_PASSWORD unset: the specs default to the password the start script
-    # rotates to, and the first-login variant needs it unset (credential-lifecycle).
+    # The same scrub, then the pinned identity in test_args: the specs log in with the
+    # passwords the container was started with, whatever the caller or .env holds.
     # shellcheck disable=SC2086  # $files is a space-separated list of spec paths
-    ( unset LANGFLOW_EE_PASSWORD
-      env ${test_args[@]+"${test_args[@]}"} PW_ENTERPRISE=1 PLAYWRIGHT_BASE_URL="http://localhost:$PORT/" \
-        PLAYWRIGHT_RETRIES="$RETRIES" PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/$name.json" \
-        npx playwright test --grep "$FILTER" --reporter=list,json $files ) > "$OUT/logs/$name.log" 2>&1 < /dev/null || rc=$?
+    env "${scrub_args[@]}" ${test_args[@]+"${test_args[@]}"} PW_ENTERPRISE=1 PLAYWRIGHT_BASE_URL="http://localhost:$PORT/" \
+      PLAYWRIGHT_RETRIES="$RETRIES" PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/$name.json" \
+      npx playwright test --grep "$FILTER" --reporter=list,json $files > "$OUT/logs/$name.log" 2>&1 < /dev/null || rc=$?
     echo "variant $name: playwright exit $rc"
     remove_lane_containers
   done <<< "$RUNS"
@@ -208,7 +239,7 @@ node scripts/enterprise-lane.mjs render "$OUT/summary.json" "$OUT/run-metadata.j
 cat "$OUT/summary.txt"
 STATUS="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status||""))' "$OUT/summary.json" 2> /dev/null)"
 case "$STATUS" in
-  green) exit 0 ;;
+  green | empty) exit 0 ;;
   red) exit 1 ;;
   *) exit 3 ;;
 esac

@@ -39,6 +39,15 @@ The variants, the knobs each is started with and the spec files each runs are in
 A spec may run under more than one variant: the guard ladder's first two tests need
 `rbac` and its third needs `bypass`.
 
+## The login budget
+
+EE allows 5 logins per minute per IP and counts failed attempts too. The start script
+spends 2 or 3 of them on the superuser's rotation, so the executor waits
+`ENTERPRISE_LOGIN_COOLDOWN_S` (60 s) after each variant starts, before its specs run.
+Without the wait, the bypass variant's spec, which logs in several users at once, met a
+`429` on the first run on the QA VM (2026-12-06). Retries spend the same budget, so the
+lane runs with one (`ENTERPRISE_RETRIES`).
+
 ## Why a skipped test can break the lane
 
 The specs skip on an instance that is not theirs (`requireRbacInstance`,
@@ -78,8 +87,25 @@ pointed at, so the clone's own git config has to carry them. On the QA VM that i
 destination's credential helper and proxy, set on the clone when it was made, outside
 this repository.
 
-Before any Playwright run, `LANGFLOW_EE_PASSWORD` is unset: the specs default to the
-password the start script rotates to, and `credential-lifecycle` needs it unset.
-`playwright.config.ts` loads `.env` without overriding the environment, so a `.env`
-that sets `LANGFLOW_EE_PASSWORD` would bring it back. Keep it out of `.env` on a machine
-that runs the lane.
+## Nothing leaks in from the caller
+
+The superuser's identity is pinned for every start and every run (`LANE_IDENTITY`: user
+`langflow`, bootstrap password `langflow123`, lane password `Langflow123!`; first-login
+starts with the lane password equal to the bootstrap one). Every other knob the start
+script or the specs read is removed from the caller's environment first (`SCRUBBED_ENV`,
+printed by `node scripts/enterprise-lane.mjs scrub`). Without that, a variable a manual
+session left exported reached every variant: a `LANGFLOW_EE_PASSWORD` rotated four
+containers to a password the specs did not log in with, and a leftover
+`LANGFLOW_EE_RBAC` or blocklist turned the default variant into another one. Pinning
+also beats `.env`, which `playwright.config.ts` loads without overriding the
+environment. A unit test fails when the start script grows a knob that is neither
+scrubbed nor set by the executor.
+
+Before building, the executor refuses three runs it could not trust: another Enterprise
+container running beside the lane's, a variant subset that splits a spec from its other
+variants (`ENTERPRISE_VARIANTS=rbac` alone would leave the guard ladder's bypass test
+unevaluated, so add `bypass`), and a map that disagrees with the listing. With
+`ENTERPRISE_STABLE=1` and nothing promoted, the run is `empty`, exits 0 and builds
+nothing; a caller has to read the status, because `empty` is not `green`. The rbac and
+bypass Postgres publish `ENTERPRISE_PG_PORT` (5460), apart from the start script's
+defaults, which a hand-started variant uses.
