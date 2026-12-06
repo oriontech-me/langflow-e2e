@@ -2036,7 +2036,7 @@
 | `core-functionality/templates/` | 46 | 46 | 0 | 0 | 0 |
 | `core-functionality/a2a/` | 21 | 17 | 0 | 1 | 3 |
 | `core-functionality/evals/` | 3 | 3 | 0 | 0 | 0 |
-| `flow-functionality/` | 60 | 56 | 0 | 3 | 1 |
+| `flow-functionality/` | 62 | 57 | 0 | 4 | 1 |
 | `mcp/client/` | 15 | 13 | 0 | 0 | 2 |
 | `mcp/server/` | 20 | 17 | 1 | 1 | 1 |
 | `ui-ux/` — Canvas | 48 | 44 | 0 | 4 | 0 |
@@ -2049,7 +2049,7 @@
 | `serving/` — Serving-Plane End-User Identity | 16 | 0 | 14 | 0 | 2 |
 | `integrations/` — Dedicated Integrations | 178 | 155 | 0 | 2 | 21 |
 | `instance-migration/` — Instance Migration | 26 | 2 | 21 | 0 | 3 |
-| **TOTAL (OSS — excludes `enterprise/`)** | **1008** | **878 (87%)** | **68 (7%)** | **17 (2%)** | **45 (4%)** |
+| **TOTAL (OSS — excludes `enterprise/`)** | **1010** | **879 (87%)** | **68 (7%)** | **18 (2%)** | **45 (4%)** |
 
 > Note: `Validated [x]` counts checklist bullets, not `test()` calls. The
 > `@stable` tag is per-`test()`, and a single `@stable` test may map to
@@ -2065,7 +2065,7 @@
 
 ### 🟢 Phase 0 — Validated
 
-> 1000 `test()` calls carrying the `@stable` tag, distributed across 342 spec
+> 1002 `test()` calls carrying the `@stable` tag, distributed across 343 spec
 > files. Run weekly by the stable workflow. New specs are merged with all
 > tests tagged `@stable`; the tag is removed per-test during weekly triage
 > when a failure is classified as a test bug — so a spec may end up with a
@@ -2966,6 +2966,8 @@
 - [x] flow state should be properly cleaned up between user sessions → `user-flow-state-cleanup.spec.ts`
 
 #### flow-functionality/multi-edit/
+- [x] a second edit made while a save is in flight is sent after it, on the token it returned, and is saved → `multi-edit-autosave-self-race.spec.ts`
+- [x] leaving the flow while a save is in flight does not refuse the last edit → `multi-edit-autosave-self-race.spec.ts`
 - [x] Update Current Flow writes the viewer's work and keeps the replaced version → `multi-edit-conflict-exits.spec.ts`
 - [x] Duplicate Flow puts the viewer's work in a new flow and leaves the original alone → `multi-edit-conflict-exits.spec.ts`
 - [x] Load Latest asks first, archives the viewer's canvas, and that archive restores → `multi-edit-conflict-exits.spec.ts`
