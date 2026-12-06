@@ -124,7 +124,16 @@ TARGET_SSH_OPTS="${TARGET_SSH_OPTS:-}"
 # The image target is LOCAL only. The remote path holds one ssh session per shard
 # because a process dies with its session; a container does not, and nothing on the
 # remote side has been measured. Refused in preflight rather than half-supported.
+#
+# `provisioned` (#2640) serves LANGFLOW_IMAGE too, but the run does not start it: an
+# executable the ENVIRONMENT supplies, LANGFLOW_PROVISION_HOOK, brings up and takes down
+# the backend of each shard port, through scripts/start-langflow-provisioned.sh and its
+# stopper. It exists for the OpenShift lane, one LangflowInstance per shard in a cluster
+# on the runner machine; what "recreate a backend" means there (the cluster, its
+# namespaces, its credentials) is the machine's and stays off this public repository.
+# The hook's contract is in docs/infra/daily-lane.md. LOCAL only, like the image target.
 TARGET_KIND="${TARGET_KIND:-source}"
+LANGFLOW_PROVISION_HOOK="${LANGFLOW_PROVISION_HOOK:-}"
 
 SHARDS="${SHARDS:-4}"
 BASE_PORT="${BASE_PORT:-7860}"
@@ -412,9 +421,12 @@ STABLE_GREP="@stable"
 # its build is stamped with it, so the cost lands only on the days the resolution
 # moves; with a nightly image, that is most days.
 #
-# An image target has no clone to place, so its default is 0, and asking for 1 with it
-# is refused in preflight: the preparer would rebuild a tree that is not going to serve.
-PREPARE_TARGET="${PREPARE_TARGET:-$([ "$TARGET_KIND" = "image" ] && echo 0 || echo 1)}"
+# An image or provisioned target has no clone to place, so its default is 0, and asking
+# for 1 with it is refused in preflight: the preparer would rebuild a tree that is not
+# going to serve.
+# Tests, not a `case`: bash 3.2 (macOS) reads a case pattern's `)` inside `$( )` as the
+# end of the substitution, which broke the whole script there for every kind (#2640 review).
+PREPARE_TARGET="${PREPARE_TARGET:-$({ [ "$TARGET_KIND" = "image" ] || [ "$TARGET_KIND" = "provisioned" ]; } && echo 0 || echo 1)}"
 # Move the clone but do not build. Not a normal setting: the starter refuses a build
 # that does not belong to HEAD, so this ends the run early ON PURPOSE. It exists to
 # measure what a rebuild would cost, and to move a clone whose build is being done
@@ -766,10 +778,18 @@ target_cmd_env() {
 # image run whose cleanup still called the source stopper would leave four containers
 # running, and the stopper would report "nothing to stop" while it did.
 backend_starter() {
-  if [ "$TARGET_KIND" = "image" ]; then echo scripts/start-langflow-docker.sh; else echo scripts/start-langflow-source.sh; fi
+  case "$TARGET_KIND" in
+    image) echo scripts/start-langflow-docker.sh ;;
+    provisioned) echo scripts/start-langflow-provisioned.sh ;;
+    *) echo scripts/start-langflow-source.sh ;;
+  esac
 }
 backend_stopper() {
-  if [ "$TARGET_KIND" = "image" ]; then echo scripts/stop-langflow-docker.sh; else echo scripts/stop-langflow-source.sh; fi
+  case "$TARGET_KIND" in
+    image) echo scripts/stop-langflow-docker.sh ;;
+    provisioned) echo scripts/stop-langflow-provisioned.sh ;;
+    *) echo scripts/stop-langflow-source.sh ;;
+  esac
 }
 
 # One container per port, under a name that depends on the port alone. Stable ACROSS
@@ -779,10 +799,12 @@ backend_stopper() {
 # machine is never touched.
 backend_container_name() { printf 'langflow-e2e-lane-%s' "$1"; }
 
-# What a stop needs to find this port's backend.
+# What a stop needs to find this port's backend. A provisioned stop is the hook's, so it
+# needs the hook: without it, cleanup and hygiene would stop nothing and say so quietly.
 backend_stop_env() {
   printf 'LANGFLOW_PORT=%s' "$1"
   [ "$TARGET_KIND" = "image" ] && printf ' LANGFLOW_CONTAINER_NAME=%s' "$(backend_container_name "$1")"
+  [ "$TARGET_KIND" = "provisioned" ] && printf ' LANGFLOW_PROVISION_HOOK=%s' "$(shq "$LANGFLOW_PROVISION_HOOK")"
   return 0
 }
 
@@ -792,7 +814,17 @@ backend_stop_env() {
 # instance logs in automatically as a superuser. On the QA VM the default publish
 # answered on the machine's private address (#2085). The readiness budget is this
 # run's, so the starter does not fail a cold start before the probe loop below would.
+#
+# A provisioned launch carries the image, the hook and the budget: the hook decides where
+# the backend runs and how it is published, so the container name and the bind are not
+# the run's to send.
 target_image_env() {
+  if [ "$TARGET_KIND" = "provisioned" ]; then
+    printf 'LANGFLOW_IMAGE=%s ' "$(shq "${LANGFLOW_IMAGE:-}")"
+    printf 'LANGFLOW_PROVISION_HOOK=%s ' "$(shq "$LANGFLOW_PROVISION_HOOK")"
+    printf 'LANGFLOW_READY_TIMEOUT_S=%s ' "$BACKEND_START_TIMEOUT_S"
+    return 0
+  fi
   [ "$TARGET_KIND" = "image" ] || return 0
   printf 'LANGFLOW_IMAGE=%s ' "$(shq "${LANGFLOW_IMAGE:-}")"
   printf 'LANGFLOW_CONTAINER_NAME=%s ' "$(backend_container_name "$1")"
@@ -814,7 +846,7 @@ target_image_env() {
 # pulled (#2089 review). The caller override this used to honour was for "the Actions
 # lane", which does not run this script: daily-stable.yml builds its payload itself.
 target_artifact() {
-  if [ "$TARGET_KIND" = "image" ]; then
+  if [ "$TARGET_KIND" = "image" ] || [ "$TARGET_KIND" = "provisioned" ]; then
     printf '%s' "${LANGFLOW_IMAGE:-}"
   else
     printf '%s' "pypi:langflow==${LANGFLOW_VERSION:-}"
@@ -833,11 +865,11 @@ suite_revision() {
 check_target_kind() {
   case "$TARGET_KIND" in
     source) return 0 ;;
-    image) ;;
-    *) die "TARGET_KIND must be 'source' or 'image', got: '$TARGET_KIND'." ;;
+    image | provisioned) ;;
+    *) die "TARGET_KIND must be 'source', 'image' or 'provisioned', got: '$TARGET_KIND'." ;;
   esac
-  [ "$TARGET_IS_LOCAL" = "1" ] || die "TARGET_KIND=image needs TARGET_SSH=local — the remote path holds one ssh session per shard, and nothing about a container on a remote target has been measured."
-  [ -n "${LANGFLOW_IMAGE:-}" ] || die "TARGET_KIND=image needs LANGFLOW_IMAGE, an exact reference such as langflowai/langflow-nightly:1.13.0.dev26. There is no default: the image IS what this lane measures."
+  [ "$TARGET_IS_LOCAL" = "1" ] || die "TARGET_KIND=$TARGET_KIND needs TARGET_SSH=local — the remote path holds one ssh session per shard, and nothing about a backend it does not start itself on a remote target has been measured."
+  [ -n "${LANGFLOW_IMAGE:-}" ] || die "TARGET_KIND=$TARGET_KIND needs LANGFLOW_IMAGE, an exact reference such as langflowai/langflow-nightly:1.13.0.dev26. There is no default: the image IS what this lane measures."
   case "$LANGFLOW_IMAGE" in
     *[!A-Za-z0-9._/:@-]*) die "LANGFLOW_IMAGE has characters an image reference cannot: '$LANGFLOW_IMAGE'." ;;
     *:latest) die "LANGFLOW_IMAGE is a moving tag ('$LANGFLOW_IMAGE'). Name the version: a comparison needs to know which build ran, and \`latest\` can move between the pull and the start." ;;
@@ -846,8 +878,21 @@ check_target_kind() {
     *:* | *@*) ;;
     *) die "LANGFLOW_IMAGE has no tag or digest ('$LANGFLOW_IMAGE'), which docker reads as latest. Name the version." ;;
   esac
-  [ "$PREPARE_TARGET" = "1" ] && die "TARGET_KIND=image with PREPARE_TARGET=1: the preparer would place and rebuild a clone that is not going to serve. Leave PREPARE_TARGET unset (it defaults to 0 for an image) or set it to 0."
-  [ -n "${LANGFLOW_SRC_RUN_CMD:-}" ] && die "TARGET_KIND=image with LANGFLOW_SRC_RUN_CMD set: two artifacts are named and only one would serve. Unset LANGFLOW_SRC_RUN_CMD."
+  [ "$PREPARE_TARGET" = "1" ] && die "TARGET_KIND=$TARGET_KIND with PREPARE_TARGET=1: the preparer would place and rebuild a clone that is not going to serve. Leave PREPARE_TARGET unset (it defaults to 0 for this kind) or set it to 0."
+  [ -n "${LANGFLOW_SRC_RUN_CMD:-}" ] && die "TARGET_KIND=$TARGET_KIND with LANGFLOW_SRC_RUN_CMD set: two artifacts are named and only one would serve. Unset LANGFLOW_SRC_RUN_CMD."
+  [ "$TARGET_KIND" = "image" ] && return 0
+  # The hook IS the backend: every start and every stop runs it, so a wrong path would
+  # surface as four shard timeouts and a cleanup that stopped nothing.
+  case "$LANGFLOW_PROVISION_HOOK" in
+    "") die "TARGET_KIND=provisioned needs LANGFLOW_PROVISION_HOOK, the executable that brings up and takes down each shard's backend. It is the environment's, never this repository's." ;;
+    /*) ;;
+    *) die "LANGFLOW_PROVISION_HOOK must be an absolute path, got: '$LANGFLOW_PROVISION_HOOK'. The starter runs in a blank login shell, where a relative path or a PATH lookup names something else." ;;
+  esac
+  [ -f "$LANGFLOW_PROVISION_HOOK" ] && [ -x "$LANGFLOW_PROVISION_HOOK" ] \
+    || die "LANGFLOW_PROVISION_HOOK is not an executable file: '$LANGFLOW_PROVISION_HOOK'."
+  # Nothing on this path can check a declaration yet: no image label is read and no
+  # digest is pinned, so a declared target would be a claim the verdict cannot back.
+  target_is_declared && die "TARGET_KIND=provisioned with a declared target (TARGET_DECLARED_*): nothing on this path checks a declaration yet. Drop it; the served version is still read from every shard."
   return 0
 }
 
@@ -1851,9 +1896,14 @@ phase_preflight() {
   # An image target builds nothing and needs docker instead — asked through the same
   # blank-environment shell the starter will get, so a docker only an interactive PATH
   # finds (the snap's /snap/bin) is caught here and not as four shard timeouts.
+  #
+  # A provisioned target needs neither: the hook brings up the backends, and
+  # check_target_kind has already refused one that is not an executable file.
   if [ "$TARGET_KIND" = "image" ]; then
     run_on_target_locally 'command -v docker && docker info --format "{{.ServerVersion}}"' > /dev/null 2>&1 \
       || die "docker is not usable from the starter's environment (env -i, login shell) — the image target cannot start."
+  elif [ "$TARGET_KIND" = "provisioned" ]; then
+    info "backends: brought up by $LANGFLOW_PROVISION_HOOK, one call per shard port"
   else
     target_ssh 'PATH=$HOME/.local/bin:$PATH command -v uv' > /dev/null 2>&1 \
       || die "uv is not reachable on the target even with ~/.local/bin on PATH — the Langflow starter cannot build the clone without it."
@@ -3522,7 +3572,7 @@ build_triage_summary() {
 # would otherwise describe the venv as the image it served (#2088).
 build_target_drift() {
   TARGET_DRIFT_MD_FILE=""
-  [ "$TARGET_KIND" = "image" ] && return 0
+  [ "$TARGET_KIND" = "source" ] || return 0
   [ -n "${TARGET_VENV:-}" ] || return 0
   local out="$RUN_DIR/target-lock-drift.md" freeze="$RUN_DIR/target-freeze.txt"
   local lock="$RUN_DIR/target-uv.lock" log="$RUN_DIR/logs/target-lock-drift.log" ref=""
