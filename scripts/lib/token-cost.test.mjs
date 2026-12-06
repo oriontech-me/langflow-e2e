@@ -344,6 +344,16 @@ test("the nine Anthropic ids of §7.2.1 are priced at their published rates (#12
   }
 });
 
+// #2628: the catalog sweep below caught claude-haiku-5-5 unpriced on a dev box, and
+// only there, because models.json is gitignored and the sweep skips in CI. This pins
+// the row in the unit lane, at the published up-to-100K-token tier, by its own key —
+// so deleting it, or moving it onto claude-haiku-4-5's rate, fails every PR.
+test("claude-haiku-5-5 is priced by its own key at its published up-to-100K rate (#2628)", () => {
+  const prices = loadPrices(new URL("./model-prices.json", import.meta.url));
+  assert.equal(resolvePriceKey("claude-haiku-5-5", prices), "claude-haiku-5-5");
+  assert.equal(usdFor("claude-haiku-5-5", 1_000_000, 1_000_000, prices, "2026-12-04"), 0.6);
+});
+
 test("no Anthropic id in the collected catalog is unpriced — skipped when the catalog is absent", (t) => {
   // The catalog is a collect-models artifact and is gitignored, so this cannot be a
   // gate. It is still worth running where it CAN run: on a dev box after a sweep it is

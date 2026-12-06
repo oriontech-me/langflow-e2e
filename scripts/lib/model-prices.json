@@ -44,6 +44,12 @@
     "inputPerMillion": 1,
     "outputPerMillion": 5
   },
+  "claude-haiku-5-5": {
+    "_comment": "Verified 2026-12-04 against Anthropic's published pricing page (platform.claude.com/docs/en/about-claude/pricing): $0.10/$0.50 per MTok for prompts up to 100,000 tokens, $0.50/$2.50 above (#2628). Needs its own row: the prefix resolver matches it to no other key, so the catalog collected on 1.14.0.dev47 reported it unpriced. A real daily can reach it, not only the raw-order fall-through: CANDIDATE_PREFS.anthropic ranks it SECOND, through the generic /haiku/ right after the exact `claude-haiku-4-5` (collect-models.ts), so a day whose haiku-4-5 probe fails settles on it. PROMPT-LENGTH TIER: this file holds one pair per key, so the row encodes the up-to-100K tier, where every prompt this suite sends lands. A request whose prompt (cache reads and writes included) is over 100,000 tokens is billed 5x this row and is priced here as if it were not, with no gap to show it. Re-check if a spec ever sends this model a prompt that long.",
+    "provider": "anthropic",
+    "inputPerMillion": 0.1,
+    "outputPerMillion": 0.5
+  },
   "claude-fable-5": {
     "_comment": "The other nine Anthropic ids the catalog exposes were priced together for #1255 item 4, from the published-rate table recorded in docs/superpowers/specs/2026-08-03-e2e-token-attribution-coverage-design.md §7.2.1 (sourced 2026-08-03 against platform.claude.com/docs/en/pricing) — re-verify before trusting a number more than a few months old. Why they are worth pricing rather than leaving to `unpriced_models`: rankCandidates falls through to raw catalog order when no /haiku/ and no /sonnet/ id is available (collect-models.ts:157-161), and this model at $10/$50 is the dearest thing behind that door — 10x haiku, 2x opus-5. Left unpriced, a run that fell through would report its most expensive day as a FLOOR with `n/a` on the largest row. `unpriced_models` remains the guard for an id nobody has priced yet; it should not be the guard for ids whose rates are published and known.",
     "provider": "anthropic",
