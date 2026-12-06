@@ -49,8 +49,9 @@
 #
 # Each verb runs under a budget this script enforces, in a process group of its own: past
 # the budget the whole group gets SIGTERM, then SIGKILL 10 s later, and the verb has
-# failed. The group, not only the hook: a `crc start` the hook left running would fight
-# the cluster-down that cleanup runs next. The verb starts with SIGTERM at its default
+# failed; the same if the routine itself is stopped meanwhile. The group, not only the
+# hook: a `crc start` the hook left running would fight the cluster-down that cleanup
+# runs next. A child that leaves the group (setsid, a daemon) is the hook's to stop. The verb starts with SIGTERM at its default
 # action even when the caller ignores it (routine.sh's EXIT trap does, while cleanup
 # runs), so a hook may signal its own children.
 #
@@ -110,16 +111,28 @@ openshift_hook_run() {
       $SIG{TERM} = $SIG{INT} = "DEFAULT";
       exec { $ARGV[0] } @ARGV or die "cannot run $ARGV[0]: $!\n";
     }
-    local $SIG{ALRM} = sub {
-      print STDERR "the hook ran past its ${budget}s budget: stopping its process group\n";
+    # Both sides, so the group exists whichever of the two runs first.
+    setpgrp($pid, $pid);
+    my $done = 0;
+    my $stop = sub {
+      my ($why, $code) = @_;
+      return if $done;
+      print STDERR "$why: stopping the hook'"'"'s process group\n";
       kill "TERM", -$pid;
-      sleep 10;
+      for (1 .. 10) { last if waitpid($pid, 1) > 0; sleep 1; }
       kill "KILL", -$pid;
       waitpid($pid, 0);
-      exit 142;
+      exit $code;
     };
+    $SIG{ALRM} = sub { $stop->("the hook ran past its ${budget}s budget", 142) };
+    # Stopped itself (systemd, the safety stop): the group goes with it, so no crc is
+    # left running beside the cluster-down that cleanup runs next.
+    $SIG{TERM} = sub { $stop->("stopped by SIGTERM", 143) };
+    $SIG{INT} = sub { $stop->("interrupted", 130) };
     alarm $budget;
     waitpid($pid, 0);
+    $done = 1;
+    alarm 0;
     exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
   ' "$budget" "$OS_HOOK" "$verb"
 }
@@ -243,12 +256,21 @@ main() {
   mkdir -p "$ledger" "$RT_STATE/runs"
   echo "--- run-e2e.sh (provisioned, langflow-nightly:$version) ---"
   # The daily balances its shards on the official ledger's durations (run-daily.sh,
-  # USE_LEDGER_DURATIONS=1). The same table here gives the same partition, so a failure
-  # that cascades inside one shard has the same neighbours on both sides.
-  if [ -f "$official_ledger/spec-durations.json" ]; then
+  # USE_LEDGER_DURATIONS=1), and rewrites that table when it ends. The table it READ is
+  # kept in its run dir; the same table and the same suite give the same partition, so a
+  # failure that cascades inside one shard has the same neighbours on both sides. A daily
+  # from before that snapshot existed falls back to the ledger's current table: close,
+  # not identical.
+  if [ -f "$daily_dir/spec-durations.used.json" ]; then
+    cp -f "$daily_dir/spec-durations.used.json" "$ledger/spec-durations.json"
+    routine_set PARTITION "the daily's"
+  elif [ -f "$official_ledger/spec-durations.json" ]; then
     cp -f "$official_ledger/spec-durations.json" "$ledger/spec-durations.json"
+    routine_set PARTITION "the ledger's current table, not the one the daily read"
+    echo "WARNING: the daily kept no spec-durations.used.json: balancing on the ledger's current table, which already holds the daily's own timings"
   else
-    echo "WARNING: no $official_ledger/spec-durations.json: the shards are balanced on the tracked table, not the daily's"
+    routine_set PARTITION "the tracked table"
+    echo "WARNING: no durations table from the daily or its ledger: the shards are balanced on the tracked table, not the daily's"
   fi
   local code=0
   (
@@ -277,8 +299,9 @@ main() {
     [ -n "$provider" ] && export DECLARED_MODEL_PROVIDER="$provider"
     [ -n "$model" ] && export DECLARED_MODEL_ID="$model"
     unset LANGFLOW_SRC_RUN_CMD LANGFLOW_SRC_FRONTEND_DIR TARGET_VENV PREPARE_TARGET
-    # exec: on SIGTERM the run's own cleanup (each shard's `stop`, its report) finishes
-    # before this shell's trap brings the cluster down, instead of racing it.
+    # exec: on SIGTERM the run's own cleanup (each shard's `stop`, bounded by
+    # LANGFLOW_STOP_TIMEOUT_S) finishes before this shell's trap brings the cluster down,
+    # instead of racing it.
     cd "$wt" && exec ./scripts/run-e2e.sh
   ) 8>&- || code=$?
   routine_set RUN_EXIT "$code"

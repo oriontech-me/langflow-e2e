@@ -41,7 +41,7 @@ const git = (cwd, ...args) => {
  * routineActive: what systemctl says of e2e-routine-openshift.service (safety stop)
  * env:          extra environment for the routine
  */
-function lane({ daily = {}, heavyBusy = false, hook = "env", upExit = 0, downExit = 0, upSleep = 0, upOrphan = false, durations = true, secretsFile = true, runExit = 0, compareExit = 0, divergences = 2, routineActive = "inactive", env = {} } = {}) {
+function lane({ daily = {}, heavyBusy = false, hook = "env", upExit = 0, downExit = 0, upSleep = 0, upOrphan = false, runSleep = 0, durations = true, usedDurations = false, secretsFile = true, runExit = 0, compareExit = 0, divergences = 2, routineActive = "inactive", env = {} } = {}) {
   const dir = makeTempDir("run-openshift-");
   const calls = join(dir, "calls.log");
   const runEnv = join(dir, "run-env.log");
@@ -55,6 +55,9 @@ function lane({ daily = {}, heavyBusy = false, hook = "env", upExit = 0, downExi
     join(repo, "scripts", "run-e2e.sh"),
     `echo "run-e2e" >> ${q(calls)}
 { echo "PWD=$PWD"; echo "HEAD=$(git rev-parse HEAD)"; echo "DURATIONS=$(cat "$LEDGER_DIR/spec-durations.json" 2>/dev/null)"; env | grep -E '^(NOT_EXPORTED|USE_LEDGER_DURATIONS|TARGET_|LANGFLOW_|BACKEND_|BASE_PORT|SHARDS|ECHO_PORT|OLLAMA_PORT|WORKFLOW_ID|LEDGER_DIR|RUNS_ROOT|CREATE_ISSUE|AUTO_REMOVE|HISTORY_TO_SOURCE|NOTIFY_|POST_QA_PLATFORM|CHECK_MIRROR|E2E_LANES|DECLARED_|GH_|GITHUB_|SLACK_|SOURCE_PUSH|SUPABASE|OPENAI_)' | sort; } > ${q(runEnv)}
+${runSleep ? `trap 'sleep 1; echo "run-e2e cleanup" >> ${q(calls)}; exit 143' TERM
+echo $$ > ${q(join(dir, "run.pid"))}
+sleep ${runSleep} & wait $!` : ""}
 exit ${runExit}`,
   );
   writeFileSync(
@@ -78,6 +81,7 @@ process.exit(${compareExit});
     const meta = { langflow_version: "1.14.0.dev47", suite_sha: sha, model_used_provider: "openai", model_used_id: "gpt-5-mini", ...daily };
     mkdirSync(join(runs, `${today()}T080014Z`), { recursive: true });
     writeFileSync(join(runs, `${today()}T080014Z`, "run-metadata.json"), JSON.stringify(meta));
+    if (usedDurations) writeFileSync(join(runs, `${today()}T080014Z`, "spec-durations.used.json"), '{"a.spec.ts":7}');
     mkdirSync(join(runs, `${today()}T093000Z`), { recursive: true });
     writeFileSync(join(runs, `${today()}T093000Z`, "run-metadata.json"), JSON.stringify({ langflow_version: "" }));
   }
@@ -205,6 +209,7 @@ test("a quiet evening: the cluster comes up, the daily's suite runs on it, it is
   // The daily's partition: its ledger's durations, copied, and used.
   assert.equal(runEnv.USE_LEDGER_DURATIONS, "1");
   assert.equal(runEnv.DURATIONS, '{"a.spec.ts":12}');
+  assert.match(result.PARTITION, /ledger's current table/);
   // The comparison: this lane against the official daily, on today's date.
   const cmp = calls.find((c) => c.startsWith("compare "));
   assert.match(cmp, /--vm-workflow daily-stable-vm-openshift/);
@@ -234,6 +239,29 @@ test("a daily with no full suite commit, or a version that is not one, fails bef
     assert.equal(result.STATUS, "failed", JSON.stringify(daily));
     assert.deepEqual(hookCalls(calls), []);
   }
+});
+
+test("the partition is the daily's: the table it READ, kept with its run, wins over the ledger's rewritten one", () => {
+  const { result, runEnv } = lane({ usedDurations: true }).run();
+  assert.equal(runEnv.DURATIONS, '{"a.spec.ts":7}');
+  assert.equal(result.PARTITION, "the daily's");
+});
+
+test("stopped mid-run as systemd stops a unit, its whole group: the run's cleanup ends before the cluster goes down", async () => {
+  const l = lane({ runSleep: 60 });
+  const child = spawn("bash", [SCRIPT], { env: l.baseEnv, stdio: "ignore", detached: true });
+  const pid = join(l.dir, "run.pid");
+  for (let i = 0; i < 200 && !existsSync(pid); i++) await new Promise((res) => setTimeout(res, 100));
+  assert.ok(existsSync(pid), "the run never started");
+  process.kill(-child.pid, "SIGTERM");
+  const code = await new Promise((res) => child.on("exit", (c) => res(c)));
+  const { result, calls } = l.read();
+  assert.equal(code, 3);
+  assert.equal(result.STATUS, "failed");
+  const cleanup = calls.indexOf("run-e2e cleanup");
+  const down = calls.indexOf("hook cluster-down");
+  assert.ok(cleanup >= 0, `the run's cleanup never ran: ${calls.join(" | ")}`);
+  assert.ok(down > cleanup, `the cluster went down before the run's cleanup ended: ${calls.join(" | ")}`);
 });
 
 test("no durations table in the official ledger: the run still goes, on the tracked table, and says so", () => {

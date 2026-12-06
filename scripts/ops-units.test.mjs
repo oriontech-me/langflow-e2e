@@ -301,9 +301,14 @@ test("the OpenShift safety stop ends before the daily's window, and is not a rou
   const t = /^(\d+)min$/.exec(directives(svc, "TimeoutStartSec")[0]);
   assert.ok(t, "TimeoutStartSec is not in minutes");
   assert.ok(Number(m[1]) * 60 + Number(m[2]) + Number(t[1]) <= 7 * 60 + 30, "the safety stop can run into the daily's window");
-  // And it has room for the routine's own stop, which it waits for.
+  // And it has room for what it waits for: the routine's own stop, then its own
+  // cluster-down (the wrapper's OPENSHIFT_DOWN_TIMEOUT_S default) and the group's grace.
   const stop = /^(\d+)min$/.exec(directives(read("e2e-routine-openshift.service"), "TimeoutStopSec")[0]);
-  assert.ok(stop && Number(stop[1]) < Number(t[1]), "the safety stop cannot outlast the routine's own stop");
+  const down = Number(/OPENSHIFT_DOWN_TIMEOUT_S:-(\d+)/.exec(readFileSync(join(OPS, "..", "vm", "run-openshift.sh"), "utf8"))[1]) / 60;
+  assert.ok(stop && Number(stop[1]) + down + 1 <= Number(t[1]), "the safety stop cannot outlast the routine's stop plus its own cluster-down");
+  // The routine's stop holds its four shard stops (120 s each, stop-langflow-provisioned.sh)
+  // and its cluster-down.
+  assert.ok(Number(stop[1]) >= 4 * 2 + down + 1, "the routine's TimeoutStopSec cannot hold its cleanup");
 });
 
 test("the OpenShift lane ends inside its UTC day, before its watchdog looks (#2642)", () => {
