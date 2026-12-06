@@ -298,30 +298,37 @@ test.describe("Flows API — save precondition (multi-edit safety)", () => {
     "concurrent losers are told the real current token",
     { tag: ["@stable", "@api", "@workspace", "@database"] },
     async ({ request, apiCoverage }) => {
-      // Known product defect, measured 10/10 with two writers on 1.14.0.dev7: a
-      // concurrent loser's 409 names a token the row never held, and the UI sends it
-      // back as the overwrite If-Match. See "Known product defect" in the spec doc.
-      // When this starts passing, the defect is fixed: drop test.fail(). #2341 is
-      // this spec's closed authoring issue; the defect has no upstream report yet
-      // (re-checked for #2525 on 1.14.0.dev32), so #2577 owns it until one is filed.
-      test.fail(true, "Known defect, no upstream report yet (#2577): concurrent 409 reports a phantom current_version_token");
+      // Known product defect (LE-3603, owner #2577): a concurrent loser's 409 names
+      // its own claimed token, which the row never held, and the UI sends it back as the
+      // overwrite If-Match. Mechanism proven on 1.14.0.dev48; see "Known product defect"
+      // in the spec doc. When this starts passing, the defect is fixed: drop test.fail().
+      test.fail(true, "Known defect LE-3603 (#2577): concurrent 409 reports a phantom current_version_token");
       apiCoverage.declare([
         "POST /api/v1/flows/",
         "GET /api/v1/flows/{flow_id}/version-state",
         "PATCH /api/v1/flows/{flow_id}",
       ]);
-      const { headers, flowId } = await setup(request);
-      const { responses } = await race(request, headers, flowId);
 
-      await test.step("every 409 names the token the row actually holds", async () => {
-        const final = (await versionState(request, headers, flowId)).version_token;
-        const losers = responses.filter((r) => r.status() === 409);
-        expect(losers).toHaveLength(WRITERS - 1);
-        const reported = await Promise.all(
-          losers.map(async (r) => (await r.json()).detail.current_version_token),
-        );
-        expect(reported).toEqual(Array(WRITERS - 1).fill(final));
-      });
+      // One race came out clean 1 time in 20 on 1.14.0.dev48 with the defect live, which
+      // under test.fail() is an unexpected pass. Three races, each on its own flow, must
+      // all be clean for this body to pass (#2577).
+      const RACES = 3;
+      for (let round = 1; round <= RACES; round++) {
+        const { headers, flowId } = await setup(request);
+        const { responses } = await race(request, headers, flowId);
+
+        await test.step(`race ${round}/${RACES}: every 409 names the token the row actually holds`, async () => {
+          const final = (await versionState(request, headers, flowId)).version_token;
+          const losers = responses.filter((r) => r.status() === 409);
+          expect(losers).toHaveLength(WRITERS - 1);
+          const reported = await Promise.all(
+            losers.map(async (r) => (await r.json()).detail.current_version_token),
+          );
+          expect(reported, `race ${round}: row token ${final}`).toEqual(
+            Array(WRITERS - 1).fill(final),
+          );
+        });
+      }
     },
   );
 
