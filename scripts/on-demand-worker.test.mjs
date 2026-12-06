@@ -15,7 +15,7 @@ import { createServer } from "node:http";
 import { ROOT, ONDEMAND, setup, q, kv } from "./lib/on-demand-machine.mjs";
 import { makeTempDir } from "./lib/tmp-dir.mjs";
 import {
-  Worker, FatalConfig, pauseReason, claimedRequestError, requestEnv, parseResult, readProgress,
+  Worker, FatalConfig, pauseReason, heavyHolderFrom, claimedRequestError, requestEnv, parseResult, readProgress,
   terminalBody, stampToIso, configFromEnv, REPORT_MAX_BYTES, UNIT_RUNNING_STATES, STOP_AGAIN_MS, cancelResult,
 } from "../ops/vm/on-demand-worker.mjs";
 
@@ -168,9 +168,21 @@ case "$1" in
 esac
 exit 0
 `, { mode: 0o755 });
+  // flock, as the worker probes the heavy-lane lock: `flock -n <lock> true`. Held while
+  // <dir>/heavy-held exists (its content is the exit status, 1 by default); the holder
+  // line is <lock>.holder, written by the test.
+  const heavyLock = join(dir, "e2e-heavy.lock");
+  writeFileSync(join(env.HOME, ".local", "bin", "flock"), `#!/usr/bin/env bash
+[ -e ${q(join(dir, "heavy-held"))} ] && exit "$(cat ${q(join(dir, "heavy-held"))})"
+exit 0
+`, { mode: 0o755 });
   return {
     env, collect, dir,
     systemctl: join(env.HOME, ".local", "bin", "systemctl"),
+    flock: join(env.HOME, ".local", "bin", "flock"),
+    heavyLock,
+    holdHeavy: (holder, status = 1) => { writeFileSync(join(dir, "heavy-held"), String(status)); if (holder !== null) writeFileSync(`${heavyLock}.holder`, `${holder}\n`); },
+    releaseHeavy: () => { rmSync(join(dir, "heavy-held"), { force: true }); rmSync(`${heavyLock}.holder`, { force: true }); },
     setUnit: (unit, state) => writeFileSync(join(units, unit), `${state}\n`),
     starts: () => (existsSync(starts) ? readFileSync(starts, "utf8").trim().split("\n").filter(Boolean) : []),
     stops: () => (existsSync(stops) ? readFileSync(stops, "utf8").trim().split("\n").filter(Boolean) : []),
@@ -185,6 +197,7 @@ function worker(m, platform, { clock = null, token = "worker-secret" } = {}) {
     apiBase: platform.base, token, workerId: "qa",
     state: m.env.E2E_ONDEMAND_STATE, logDir: m.env.E2E_ONDEMAND_LOG_DIR, shadowState: m.env.E2E_SHADOW_STATE,
     systemctl: m.systemctl,
+    flock: m.flock, heavyLock: m.heavyLock,
     now: clock ?? (() => WED_1500 + (Date.now() - t0)),
     log: (l) => lines.push(l),
   });
@@ -390,6 +403,52 @@ test("the pause follows the executor's refusals, five minutes early", () => {
   // Today's shadow request; a stale one does not hold the lane.
   assert.match(pause(at(3, 15, 0), idle, "SHADOW_DATE=2026-09-30\nSHADOW_VERSION=1\n"), /shadow request/);
   assert.equal(pause(at(3, 15, 0), idle, "SHADOW_DATE=2026-09-29\n"), null);
+});
+
+test("the heavy-lane lock's holder pauses the worker, except the on-demand run itself (#2641)", () => {
+  assert.equal(heavyHolderFrom({ probe: 0, holder: "openshift (pid 12) since 20261206T210000Z" }), null, "a free lock with a stale holder line pauses nothing");
+  assert.equal(heavyHolderFrom({ probe: 1, holder: "openshift (pid 12) since 20261206T210000Z\n" }), "openshift (pid 12) since 20261206T210000Z");
+  assert.equal(heavyHolderFrom({ probe: 1, holder: null }), "an unnamed holder");
+  assert.equal(heavyHolderFrom({ probe: 1, holder: "on-demand od-20261206-ab12cd34 (pid 9) since 20261206T210000Z" }), null);
+  assert.match(heavyHolderFrom({ probe: 64, holder: null }), /could not be probed \(flock exited 64\)/);
+  assert.match(heavyHolderFrom({ probe: null, holder: null }), /could not be probed/, "flock missing is not proof the machine is free");
+  const idle = { "e2e-daily.service": "inactive", "e2e-shadow.service": "inactive" };
+  assert.equal(pauseReason({ nowMs: at(3, 15, 0), states: idle, shadowRequest: null, heavyHolder: null }), null);
+  assert.match(pauseReason({ nowMs: at(3, 15, 0), states: idle, shadowRequest: null, heavyHolder: "migration (pid 3) since x" }), /another heavy lane holds the machine: migration/);
+});
+
+test("while another heavy lane holds the lock the worker claims nothing, and claims once it is released (#2641)", async () => {
+  const p = await fakePlatform();
+  try {
+    const m = machine({ run: false });
+    p.enqueue(REQ());
+    m.holdHeavy("openshift (pid 4242) since 20261206T210000Z");
+    const w = worker(m, p);
+    await w.step();
+    assert.equal(p.of("claim").length, 0, "no claim while the lock is someone else's");
+    assert.equal(p.of("heartbeat")[0].state, "paused_for_daily");
+    assert.ok(w.lines.some((l) => /another heavy lane holds the machine: openshift/.test(l)), w.lines.join("\n"));
+    m.releaseHeavy();
+    const later = worker(m, p, { clock: () => WED_1500 + 10 * 60_000 });
+    await later.step();
+    assert.equal(p.of("claim").length, 1, "claims once the lock is free");
+  } finally {
+    await p.close();
+  }
+});
+
+test("the on-demand run's own holder line does not pause its worker (#2641)", async () => {
+  const p = await fakePlatform();
+  try {
+    const m = machine({ run: false });
+    p.enqueue(REQ());
+    m.holdHeavy("on-demand od-20261206-ab12cd34 (pid 9) since 20261206T210000Z");
+    const w = worker(m, p);
+    await w.step();
+    assert.equal(p.of("claim").length, 1);
+  } finally {
+    await p.close();
+  }
 });
 
 test("paused, the worker heartbeats paused_for_daily and does not claim; holding, it stays busy", async () => {
@@ -1197,6 +1256,9 @@ test("the configuration is required, and a missing piece is the exit that does n
   assert.throws(() => configFromEnv({}), /QA_ON_DEMAND_API_BASE and QA_ON_DEMAND_WORKER_TOKEN not set/);
   assert.throws(() => configFromEnv({ QA_ON_DEMAND_API_BASE: "http://api.example.com", QA_ON_DEMAND_WORKER_TOKEN: "t" }), /https/);
   assert.equal(configFromEnv({ QA_ON_DEMAND_API_BASE: "https://api.example.com/", QA_ON_DEMAND_WORKER_TOKEN: "t" }).apiBase, "https://api.example.com");
+  // The heavy-lane lock: the shared default, and the override the other lanes read (#2641).
+  assert.equal(configFromEnv({ QA_ON_DEMAND_API_BASE: "https://api.example.com", QA_ON_DEMAND_WORKER_TOKEN: "t" }).heavyLock, "/run/lock/e2e-heavy.lock");
+  assert.equal(configFromEnv({ QA_ON_DEMAND_API_BASE: "https://api.example.com", QA_ON_DEMAND_WORKER_TOKEN: "t", E2E_HEAVY_LOCK: "/tmp/x.lock" }).heavyLock, "/tmp/x.lock");
   const r = spawnSync(process.execPath, [WORKER], { encoding: "utf8", env: { PATH: process.env.PATH } });
   assert.equal(r.status, 78, r.stderr);
   assert.match(r.stderr, /not set/);
@@ -1206,7 +1268,7 @@ test("the service stops on SIGTERM, and a 401 is exit 78", async () => {
   const p = await fakePlatform();
   try {
     const m = machine({ run: false });
-    const env = { PATH: process.env.PATH, QA_ON_DEMAND_API_BASE: p.base, QA_ON_DEMAND_WORKER_TOKEN: "worker-secret", E2E_ONDEMAND_STATE: m.env.E2E_ONDEMAND_STATE, E2E_ONDEMAND_LOG_DIR: m.env.E2E_ONDEMAND_LOG_DIR, E2E_SHADOW_STATE: m.env.E2E_SHADOW_STATE };
+    const env = { PATH: process.env.PATH, QA_ON_DEMAND_API_BASE: p.base, QA_ON_DEMAND_WORKER_TOKEN: "worker-secret", E2E_ONDEMAND_STATE: m.env.E2E_ONDEMAND_STATE, E2E_ONDEMAND_LOG_DIR: m.env.E2E_ONDEMAND_LOG_DIR, E2E_SHADOW_STATE: m.env.E2E_SHADOW_STATE, E2E_HEAVY_LOCK: m.heavyLock };
     const { spawn } = await import("node:child_process");
     const run = (e) => new Promise((resolve) => {
       const c = spawn(process.execPath, [WORKER], { env: e });

@@ -42,7 +42,13 @@
 //   - weekdays from 07:25 UTC to 08:40, five minutes before the executor's 07:30, so a
 //     request claimed at the edge still starts outside it;
 //   - while e2e-daily.service or e2e-shadow.service is running, whatever the hour;
-//   - while a shadow request for today waits at /root/e2e-shadow/request.env.
+//   - while a shadow request for today waits at /root/e2e-shadow/request.env;
+//   - while another heavy lane holds the heavy-lane lock (/run/lock/e2e-heavy.lock):
+//     a routine that starts Langflow or a browser, such as the migration or the
+//     OpenShift lane (#2641). The executor refuses on that lock ("the machine is busy"),
+//     so a claim made meanwhile would come back `refused` for a reason that only meant
+//     "not now". Probed the way run-daily.sh probes it, `flock -n <lock> true`; a holder
+//     line that names the on-demand run itself does not pause it.
 //
 // A request already held keeps its `busy` heartbeat through all of them, and a held
 // request that must be started again (recovery) waits for them to pass.
@@ -81,7 +87,7 @@
 //       because retrying a wrong secret every 30 seconds fixes nothing.
 import { readFileSync, writeFileSync, renameSync, linkSync, existsSync, mkdirSync, rmSync, openSync, fsyncSync, closeSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { summaryFromFile } from "../../scripts/lib/on-demand-summary.mjs";
@@ -142,7 +148,7 @@ export function stampToIso(stamp) {
  * refusal conditions, with the clock five minutes earlier; `states` maps each daily
  * unit to its ActiveState, and an unreadable one counts as running.
  */
-export function pauseReason({ nowMs, states, shadowRequest }) {
+export function pauseReason({ nowMs, states, shadowRequest, heavyHolder = null }) {
   const d = new Date(nowMs);
   const dow = d.getUTCDay(); // 0 Sunday .. 6 Saturday
   const hm = d.getUTCHours() * 100 + d.getUTCMinutes();
@@ -153,7 +159,24 @@ export function pauseReason({ nowMs, states, shadowRequest }) {
   }
   const today = d.toISOString().slice(0, 10);
   if (shadowRequest !== null && shadowRequest.split(/\r?\n/).includes(`SHADOW_DATE=${today}`)) return "a shadow request for today is waiting";
+  if (heavyHolder !== null) return `another heavy lane holds the machine: ${heavyHolder}`;
   return null;
+}
+
+/**
+ * Who holds the heavy-lane lock, as the pause reports it, or null when nobody does or
+ * the holder is the on-demand run itself. `probe` is flock's exit status for
+ * `flock -n <lock> true` (0 free, 1 held, anything else: it could not ask), `holder`
+ * the first line of `<lock>.holder` or null. A lock that cannot be probed counts as held,
+ * as an unreadable unit counts as running: the executor needs flock too, and refuses
+ * without it.
+ */
+export function heavyHolderFrom({ probe, holder }) {
+  if (probe === 0) return null;
+  const line = (holder ?? "").split(/\r?\n/)[0].trim();
+  if (probe !== 1) return `the heavy-lane lock could not be probed (flock exited ${probe ?? "without a status"})`;
+  if (line.startsWith("on-demand ")) return null;
+  return line ? line.slice(0, 160) : "an unnamed holder";
 }
 
 /** What is wrong with a claimed request, or null. The worker writes nothing it did not check. */
@@ -328,7 +351,7 @@ export class Worker {
    *             shadowState, systemctl (the binary), now (ms), fetch, log
    */
   constructor(cfg) {
-    this.cfg = { systemctl: "systemctl", now: () => Date.now(), fetch: globalThis.fetch, log: (...a) => console.log(...a), ...cfg };
+    this.cfg = { systemctl: "systemctl", flock: "flock", heavyLock: "/run/lock/e2e-heavy.lock", now: () => Date.now(), fetch: globalThis.fetch, log: (...a) => console.log(...a), ...cfg };
     this.dir = join(this.cfg.state, "worker");
     this.file = join(this.dir, "state.json");
     this.next = { heartbeat: 0, claim: 0, report: 0 };
@@ -370,11 +393,19 @@ export class Worker {
     }
   }
 
+  /** The heavy-lane lock's holder, probed as run-daily.sh probes it; see heavyHolderFrom. */
+  heavyHolder() {
+    const r = spawnSync(this.cfg.flock, ["-n", this.cfg.heavyLock, "true"], { stdio: "ignore", timeout: 10_000 });
+    let holder = null;
+    try { holder = readFileSync(`${this.cfg.heavyLock}.holder`, "utf8"); } catch { /* no line written */ }
+    return heavyHolderFrom({ probe: r.error ? null : r.status, holder });
+  }
+
   pause() {
     const states = Object.fromEntries(DAILY_UNITS.map((u) => [u, this.unitState(u)]));
     let shadowRequest = null;
     try { shadowRequest = readFileSync(join(this.cfg.shadowState, "request.env"), "utf8"); } catch { /* none waiting */ }
-    return pauseReason({ nowMs: this.cfg.now(), states, shadowRequest });
+    return pauseReason({ nowMs: this.cfg.now(), states, shadowRequest, heavyHolder: this.heavyHolder() });
   }
 
   /**
@@ -786,6 +817,8 @@ export function configFromEnv(env) {
     state: env.E2E_ONDEMAND_STATE || "/root/e2e-on-demand",
     logDir: env.E2E_ONDEMAND_LOG_DIR || "/var/log/e2e-on-demand",
     shadowState: env.E2E_SHADOW_STATE || "/root/e2e-shadow",
+    // The same override run-daily.sh, the executor and ops/vm/lib/routine.sh read.
+    heavyLock: env.E2E_HEAVY_LOCK || "/run/lock/e2e-heavy.lock",
   };
 }
 
