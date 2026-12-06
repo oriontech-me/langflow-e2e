@@ -1,0 +1,16 @@
+[Unit]
+Description=Schedule for the E2E OpenShift shadow lane, 21:00 UTC on weekdays
+
+[Timer]
+# Outside the morning window (07:30-13:00 UTC) and after the working day in Brasilia
+# (18:00), when an on-demand request is least likely to wait behind it: the on-demand
+# worker pauses while a routine holds the heavy-lane lock (#2641). The same UTC day as
+# the daily it compares with.
+OnCalendar=Mon..Fri 21:00 UTC
+# A routine that catches up gives a verdict for a day it did not observe.
+Persistent=false
+AccuracySec=1min
+Unit=e2e-routine-openshift.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Schedule for the OpenShift lane's absence alarm, 23:55 UTC on weekdays
+
+[Timer]
+# After the unit's own TimeoutStartSec (2h45 from 21:00, so 23:45), on the same UTC day.
+# Shipped, and NOT enabled while the lane runs in parallel with the daily: its alarm posts
+# to Slack, and the lane has no consequence until the switch is decided (#2642).
+OnCalendar=Mon..Fri 23:55 UTC
+# An alarm that catches up still tells the truth.
+Persistent=true
+AccuracySec=1min
+Unit=e2e-routine-watchdog@openshift.service
+
+[Install]
+WantedBy=timers.target
