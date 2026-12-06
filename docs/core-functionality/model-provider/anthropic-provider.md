@@ -1,6 +1,6 @@
 # Anthropic Provider — configure key, select Claude, switch models
 
-**Last validated:** Langflow 1.13.x (nightly `1.13.0.dev29`, #2123)
+**Last validated:** Langflow 1.14.x (nightly `1.14.0.dev49`, #2157)
 
 ---
 
@@ -35,6 +35,14 @@ nightly. It was auto-removed from Test 1 by the 2026-09-11 daily (commit
 `883047fc`) while the CI Anthropic key was rejected, and is restored with the
 key replaced (the CI secret was rotated 2026-09-13) and the assertion fixed
 (#1829). #1823, the daily that produced the removal, is closed.
+
+Test 2 lost `@stable` and gained `test.fixme` in #2095's quarantine (PR #2117,
+the VM and Actions dailies of 2026-09-30, `1.13.0.dev28`: the Claude reply was
+read empty). Test 3 lost `@stable` to the 2026-10-01 daily's auto-removal
+(`c8cce0d2`, `1.13.0.dev29`), which ran before #2135 merged. #2095 lifted the
+same quarantine on six other specs but could not measure these two without a
+funded Anthropic key, so both are **restored by #2157**. The reply was read
+before the model wrote it — see Notes, *The completion wait (#2123)*.
 
 `@model-provider` (area) · `@settings` (Test 1 navigates Settings) ·
 `@agents` + `@playground` (Tests 2–3 select models and execute).
@@ -336,4 +344,12 @@ key replaced (the CI secret was rotated 2026-09-13) and the assertion fixed
   then read **once** with `innerText()`. On `1.13.0.dev28` the bot bubble
   mounts empty ~400 ms after Send, so `reply.length > 0` could fail on a healthy
   Anthropic run. The run now sends through `tests/helpers/ui/playground-turn.ts`.
-  The test #2095 quarantined keeps its `test.fixme`: lifting it is #2095's call.
+  #2157 lifted the quarantine on Tests 2 and 3 after 4 clean runs of the
+  file on `1.14.0.dev49` with a live Anthropic key (PR #2638's E2E job, every
+  test passing on its first attempt).
+- **The sentinel is logged, not asserted — and Haiku often declines it.** In
+  those 4 runs Test 2 (on `claude-haiku-4-5`) answered with a refusal instead
+  of the token 3 times ("I can't repeat arbitrary tokens…"), while Test 3's
+  Sonnet echoed it 4/4. Test 2 passes on the non-empty reply plus the Claude
+  model selection, which is the family convention; the log line says which
+  case a run hit.
