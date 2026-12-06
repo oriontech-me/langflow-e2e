@@ -3583,7 +3583,7 @@ test("every start and stop of a backend goes through the helpers", () => {
   // So no line may feed a starter or stopper to a shell except through the helpers.
   const direct = readFileSync(SCRIPT, "utf8").split("\n")
     .filter((l) => !l.trimStart().startsWith("#"))
-    .filter((l) => /<\s*"?(\$REPO_DIR\/)?scripts\/(start|stop)-langflow-(source|docker)\.sh/.test(l));
+    .filter((l) => /<\s*"?(\$REPO_DIR\/)?scripts\/(start|stop)-langflow-(source|docker|provisioned)\.sh/.test(l));
   assert.deepEqual(direct, [], "a backend is started or stopped without backend_starter/backend_stopper");
 });
 
@@ -3643,7 +3643,7 @@ test("the image target accepts a tag or a digest, and a source target is not che
 
 test("the image target refuses what would make its verdict about something else", () => {
   const cases = [
-    [{ TARGET_KIND: "wheel" }, /TARGET_KIND must be 'source' or 'image'/],
+    [{ TARGET_KIND: "wheel" }, /TARGET_KIND must be 'source', 'image' or 'provisioned'/],
     [{ TARGET_SSH: "qa-vm" }, /needs TARGET_SSH=local/],
     [{ LANGFLOW_IMAGE: "" }, /needs LANGFLOW_IMAGE/],
     [{ LANGFLOW_IMAGE: "langflowai/langflow-nightly:latest" }, /moving tag/],
@@ -3685,6 +3685,158 @@ test("an image run writes no venv drift even with TARGET_VENV inherited", () => 
     assert.equal(r.stdout.trim(), "file=[]", "nothing may be written for an image run");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// THE PROVISIONED TARGET (#2640) — TARGET_KIND=provisioned, for the OpenShift lane
+// ---------------------------------------------------------------------------
+
+/** An executable stub hook that records its verb and the variables it was given. */
+function makeHook(dir, { exitCode = 0 } = {}) {
+  const hook = join(dir, "hook.sh");
+  writeFileSync(hook, [
+    "#!/usr/bin/env bash",
+    'printf "%s port=%s image=%s budget=%s\\n" "$1" "${LANGFLOW_PORT:-}" "${LANGFLOW_IMAGE:-}" "${LANGFLOW_READY_TIMEOUT_S:-}" >> "$(dirname "$0")/calls.log"',
+    `exit ${exitCode}`,
+    "",
+  ].join("\n"));
+  chmodSync(hook, 0o755);
+  return hook;
+}
+
+const provisionedEnv = (hook, extra = {}) => ({
+  TARGET_SSH: "local", TARGET_KIND: "provisioned", LANGFLOW_IMAGE: IMAGE,
+  LANGFLOW_PROVISION_HOOK: hook, LANGFLOW_SRC_RUN_CMD: "", PREPARE_TARGET: "",
+  TARGET_DECLARED_SHA: "", TARGET_DECLARED_VERSION: "", TARGET_DECLARED_REF: "", ...extra,
+});
+
+test("a provisioned target starts and stops its backends through the provisioned scripts", () => {
+  const r = sourced("backend_starter; backend_stopper", provisionedEnv("/opt/lane/hook"));
+  assert.equal(r.stdout, "scripts/start-langflow-provisioned.sh\nscripts/stop-langflow-provisioned.sh\n");
+});
+
+test("a provisioned stop carries the hook, quoted, so cleanup and hygiene reach it", () => {
+  const r = sourced("backend_stop_env 7871", provisionedEnv("/opt/lane dir/hook"));
+  assert.equal(r.stdout, "LANGFLOW_PORT=7871 LANGFLOW_PROVISION_HOOK='/opt/lane dir/hook'");
+});
+
+test("a provisioned launch carries the image, the hook and the budget, and none of the container's variables", () => {
+  const r = sourced("backend_launch_env 7872", provisionedEnv("/opt/lane/hook", { ...BLANKED, STAMP_REQUIRED: "0", BACKEND_START_TIMEOUT_S: "1200" }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, new RegExp(`LANGFLOW_IMAGE='${IMAGE.replace(/\./g, "\\.")}' `));
+  assert.match(r.stdout, / LANGFLOW_PROVISION_HOOK='\/opt\/lane\/hook' /);
+  assert.match(r.stdout, / LANGFLOW_READY_TIMEOUT_S=1200 /);
+  assert.match(r.stdout, /LANGFLOW_PORT=7872$/);
+  // Where the backend runs and how it is published are the hook's to decide.
+  assert.doesNotMatch(r.stdout, /LANGFLOW_CONTAINER_NAME=/);
+  assert.doesNotMatch(r.stdout, /LANGFLOW_BIND_HOST=/);
+});
+
+test("a source or image launch carries no hook, even with one inherited", () => {
+  const base = { ...BLANKED, STAMP_REQUIRED: "0", LANGFLOW_PROVISION_HOOK: "/opt/lane/hook" };
+  assert.doesNotMatch(sourced("backend_launch_env 7872", base).stdout, /LANGFLOW_PROVISION_HOOK/);
+  assert.doesNotMatch(sourced("backend_launch_env 7872", imageEnv(base)).stdout, /LANGFLOW_PROVISION_HOOK/);
+  assert.doesNotMatch(sourced("backend_stop_env 7872", imageEnv(base)).stdout, /LANGFLOW_PROVISION_HOOK/);
+});
+
+test("PREPARE_TARGET defaults to 0 for a provisioned target", () => {
+  assert.equal(sourced('printf %s "$PREPARE_TARGET"', provisionedEnv("/opt/lane/hook")).stdout, "0");
+});
+
+test("a provisioned target is accepted with an exact image and an executable hook", () => {
+  const dir = makeTempDir("run-e2e-provisioned-");
+  try {
+    const r = sourced("check_target_kind && echo ok", provisionedEnv(makeHook(dir)));
+    assert.equal(r.stdout.trim(), "ok", r.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a provisioned target refuses what would make its run start nothing, or something else", () => {
+  const dir = makeTempDir("run-e2e-provisioned-");
+  try {
+    const hook = makeHook(dir);
+    const plain = join(dir, "not-executable.sh");
+    writeFileSync(plain, "#!/usr/bin/env bash\n");
+    const cases = [
+      [{ TARGET_SSH: "qa-vm" }, /TARGET_KIND=provisioned needs TARGET_SSH=local/],
+      [{ LANGFLOW_IMAGE: "" }, /TARGET_KIND=provisioned needs LANGFLOW_IMAGE/],
+      [{ LANGFLOW_IMAGE: "langflowai/langflow-nightly:latest" }, /moving tag/],
+      [{ LANGFLOW_IMAGE: "langflowai/langflow-nightly" }, /no tag or digest/],
+      [{ PREPARE_TARGET: "1" }, /TARGET_KIND=provisioned with PREPARE_TARGET=1/],
+      [{ LANGFLOW_SRC_RUN_CMD: "/root/venv-target/bin/langflow run" }, /two artifacts are named/],
+      [{ LANGFLOW_PROVISION_HOOK: "" }, /needs LANGFLOW_PROVISION_HOOK/],
+      [{ LANGFLOW_PROVISION_HOOK: "hook.sh" }, /must be an absolute path/],
+      [{ LANGFLOW_PROVISION_HOOK: join(dir, "missing.sh") }, /not an executable file/],
+      [{ LANGFLOW_PROVISION_HOOK: plain }, /not an executable file/],
+      [{ LANGFLOW_PROVISION_HOOK: dir }, /not an executable file/],
+      [{ TARGET_DECLARED_VERSION: "1.14.0.dev47" }, /with a declared target/],
+    ];
+    for (const [extra, message] of cases) {
+      const r = sourced("check_target_kind && echo ok", provisionedEnv(hook, extra));
+      assert.equal(r.status, 1, `${JSON.stringify(extra)} must be refused`);
+      assert.match(r.stderr, message, JSON.stringify(extra));
+      assert.doesNotMatch(r.stdout, /ok/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a provisioned run records the image it served, and writes no venv drift", () => {
+  assert.equal(sourced("target_artifact", provisionedEnv("/opt/lane/hook", { LANGFLOW_VERSION: "1.14.0.dev47" })).stdout, IMAGE);
+  const dir = makeTempDir("run-e2e-drift-");
+  try {
+    const r = sourced('RUN_DIR="$D"; build_target_drift; echo "file=[$TARGET_DRIFT_MD_FILE]"; ls "$D"',
+      provisionedEnv("/opt/lane/hook", { D: dir, TARGET_VENV: "/root/venv-target" }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "file=[]", "nothing may be written for a provisioned run");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the provisioned starter and stopper run the hook with its verb and the port, image and budget", () => {
+  // Executed the way run-e2e.sh executes them: the env composed by the helpers, the
+  // script on stdin of `bash -s`, in a blank login shell.
+  const dir = makeTempDir("run-e2e-provisioned-");
+  try {
+    const hook = makeHook(dir);
+    const env = provisionedEnv(hook, { ...BLANKED, STAMP_REQUIRED: "0", BACKEND_START_TIMEOUT_S: "900" });
+    const start = sourced('run_on_target_locally "$(backend_launch_env 7871) bash -s" < "$(backend_starter)"', env);
+    assert.equal(start.status, 0, start.stderr + start.stdout);
+    assert.match(start.stdout, /provisioned: starting the backend on 127\.0\.0\.1:7871/);
+    const stop = sourced('target_ssh "$(backend_stop_env 7871) bash -s" < "$(backend_stopper)"', env);
+    assert.equal(stop.status, 0, stop.stderr + stop.stdout);
+    assert.equal(readFileSync(join(dir, "calls.log"), "utf8"),
+      `start port=7871 image=${IMAGE} budget=900\nstop port=7871 image= budget=\n`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a hook that fails fails the start, so the shard reports the starter rather than a probe timeout", () => {
+  const dir = makeTempDir("run-e2e-provisioned-");
+  try {
+    const env = provisionedEnv(makeHook(dir, { exitCode: 3 }), { ...BLANKED, STAMP_REQUIRED: "0" });
+    const r = sourced('run_on_target_locally "$(backend_launch_env 7871) bash -s" < "$(backend_starter)"', env);
+    assert.equal(r.status, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the provisioned scripts refuse to run without their inputs", () => {
+  for (const [script, env, missing] of [
+    ["scripts/start-langflow-provisioned.sh", { LANGFLOW_PORT: "7870", LANGFLOW_IMAGE: IMAGE }, /LANGFLOW_PROVISION_HOOK is required/],
+    ["scripts/start-langflow-provisioned.sh", { LANGFLOW_PROVISION_HOOK: "/bin/true", LANGFLOW_PORT: "7870" }, /LANGFLOW_IMAGE is required/],
+    ["scripts/stop-langflow-provisioned.sh", { LANGFLOW_PROVISION_HOOK: "/bin/true" }, /LANGFLOW_PORT is required/],
+  ]) {
+    const r = spawnSync(BASH, [join(REPO_ROOT, script)], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+    assert.notEqual(r.status, 0, `${script} must refuse ${JSON.stringify(env)}`);
+    assert.match(r.stderr, missing);
   }
 });
 
