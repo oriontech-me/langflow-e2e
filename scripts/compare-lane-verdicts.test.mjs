@@ -808,6 +808,55 @@ test("CLI --json emits the classified result and names the history it read", () 
   assert.match(parsed.sources[0], /daily-history\.jsonl$/);
 });
 
+test("CLI --json arrives whole through a pipe whose reader is slow, and keeps its exit status (#2646)", () => {
+  // Enough distinct VM-only failures for the JSON to be several times the 64 KB a
+  // Linux pipe buffers. The reader sleeps before it reads, so the pipe fills while
+  // the CLI is still writing: what does not fit is queued, and a process.exit()
+  // drops it. Pinned through a shell because that is how the routine reads it.
+  const failures = Array.from({ length: 600 }, (_, i) =>
+    fail({ test: `a run emits trace number ${i}`, file: `tests-automations/regression/api/pipe-${i}.spec.ts` }),
+  );
+  const dir = makeTempDir("lane-diff-pipe-");
+  const file = join(dir, "daily-history.jsonl");
+  writeFileSync(
+    file,
+    [
+      row("daily-stable", { totals: { passed: 610, failed: 0, flaky: 0, skipped: 2 } }),
+      row("daily-stable-vm", { failures, totals: { passed: 10, failed: 600, flaky: 0, skipped: 2 } }),
+    ].map((e) => JSON.stringify(e)).join("\n") + "\n",
+  );
+  // The same output written to a file, which Node writes synchronously: the whole
+  // result, and the yardstick for the piped one.
+  const whole = join(dir, "whole.json");
+  const toFile = spawnSync("sh", ["-c", '"$0" "$1" --history "$2" --json > "$3"', process.execPath, CLI, file, whole]);
+  assert.equal(toFile.status, 0);
+  const expected = readFileSync(whole, "utf8");
+  assert.ok(expected.length > 4 * 65536, `the fixture must exceed the pipe buffer, got ${expected.length} bytes`);
+  assert.equal(JSON.parse(expected).divergences.length, 600);
+
+  const status = join(dir, "status");
+  const res = spawnSync(
+    "sh",
+    ["-c", '{ "$0" "$1" --history "$2" --json; echo $? > "$3"; } | { sleep 1; cat; }', process.execPath, CLI, file, status],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout.length, expected.length, "the piped --json was cut short");
+  assert.equal(res.stdout, expected);
+  assert.equal(readFileSync(status, "utf8").trim(), "0");
+
+  // A reader that stops early closes the pipe mid-write: the comparison was still
+  // produced, so the status stays 0 and nothing is thrown.
+  const early = spawnSync(
+    "sh",
+    ["-c", '{ "$0" "$1" --history "$2" --json; echo $? > "$3"; } | { sleep 1; head -c 20 > /dev/null; }', process.execPath, CLI, file, status],
+    { encoding: "utf8" },
+  );
+  assert.equal(early.status, 0);
+  assert.doesNotMatch(early.stderr, /EPIPE/);
+  assert.equal(readFileSync(status, "utf8").trim(), "0");
+});
+
 test("CLI prints the history path it used, so reading the wrong series is visible", () => {
   const res = runCli([], [row("daily-stable"), row("daily-stable-vm")]);
   assert.match(res.stdout, /^history: .*daily-history\.jsonl$/m);
