@@ -2499,6 +2499,11 @@ phase_prep() {
   local durations
   durations="$(durations_table)"
   info "durations: $durations"
+  # The table as it was read, kept with the run: the ledger's is rewritten at the end of
+  # every run, so a lane that wants this run's partition later (the OpenShift lane, #2642)
+  # has nothing else to read it from.
+  cp -f "$durations" "$RUN_DIR/spec-durations.used.json" 2>/dev/null \
+    || warn "could not keep the durations table with the run ($RUN_DIR/spec-durations.used.json)"
 
   # WHETHER THAT LISTING CONTAINED EVERY SPEC FILE THAT DECLARES ONE (#1812/#1818).
   #

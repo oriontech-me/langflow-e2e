@@ -3846,6 +3846,31 @@ test("a hook that outlives its budget is stopped, and the start fails instead of
   }
 });
 
+test("a hook whose stop hangs is cut off, so cleanup cannot hang behind it (#2642)", () => {
+  const dir = makeTempDir("run-e2e-provisioned-");
+  try {
+    const hook = join(dir, "slow.sh");
+    writeFileSync(hook, "#!/usr/bin/env bash\nexec sleep 20\n");
+    chmodSync(hook, 0o755);
+    const started = Date.now();
+    const r = spawnSync("bash", ["scripts/stop-langflow-provisioned.sh"], {
+      cwd: REPO_ROOT, encoding: "utf8",
+      env: { PATH: process.env.PATH, LANGFLOW_PROVISION_HOOK: hook, LANGFLOW_PORT: "7870", LANGFLOW_STOP_TIMEOUT_S: "1" },
+    });
+    assert.notEqual(r.status, 0, "a stop past its budget must fail");
+    assert.ok(Date.now() - started < 10000, `the stop must give up near its 1 s budget, took ${Date.now() - started} ms`);
+    for (const budget of ["0", "ten"]) {
+      const bad = spawnSync("bash", ["scripts/stop-langflow-provisioned.sh"], {
+        cwd: REPO_ROOT, encoding: "utf8",
+        env: { PATH: process.env.PATH, LANGFLOW_PROVISION_HOOK: "/bin/true", LANGFLOW_PORT: "7870", LANGFLOW_STOP_TIMEOUT_S: budget },
+      });
+      assert.equal(bad.status, 2, budget);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a provisioned start refuses a budget that is not a positive number of seconds", () => {
   for (const budget of ["0", "ten", "-5"]) {
     const r = spawnSync(BASH, [join(REPO_ROOT, "scripts/start-langflow-provisioned.sh")], {

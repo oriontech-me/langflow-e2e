@@ -1,0 +1,15 @@
+[Unit]
+Description=Schedule for the OpenShift safety stop, 06:30 UTC on weekdays
+
+[Timer]
+# Before the daily's window (07:30 UTC) with room for the worst case of its service
+# (42 min), so even a stop that takes all of it ends before the window opens. A cluster
+# that is already off costs one check.
+OnCalendar=Mon..Fri 06:30 UTC
+# Caught up after a reboot or a missed slot: a stop is always safe to run late.
+Persistent=true
+AccuracySec=1min
+Unit=e2e-openshift-safety-stop.service
+
+[Install]
+WantedBy=timers.target

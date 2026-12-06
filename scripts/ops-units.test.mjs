@@ -282,6 +282,56 @@ test("each routine has its timer and its watchdog's timer, in UTC, with Persiste
   }
 });
 
+test("the OpenShift safety stop ends before the daily's window, and is not a routine (#2642)", () => {
+  // run-daily.sh stops every e2e-routine-* unit before the daily; the safety stop must
+  // not be one of them, or the daily would stop the thing protecting it.
+  assert.ok(!ROUTINE_UNIT.test("e2e-openshift-safety-stop.service"));
+  const svc = read("e2e-openshift-safety-stop.service");
+  const timer = read("e2e-openshift-safety-stop.timer");
+  assert.deepEqual(directives(svc, "ExecStart"), ["/root/e2e-qa/ops/vm/run-openshift.sh safety-stop"]);
+  assert.ok(directives(svc, "Environment").includes("HOME=/root"));
+  assert.doesNotMatch(svc, /^\[Install\]/m);
+  assert.match(timer, /^\[Install\]\nWantedBy=timers\.target$/m);
+  // A stop is always safe to run late: caught up after a reboot.
+  assert.deepEqual(directives(timer, "Persistent"), ["true"]);
+  // Its worst case (TimeoutStartSec) still ends before 07:30 UTC.
+  const [cal] = directives(timer, "OnCalendar");
+  const m = /^Mon\.\.Fri (\d\d):(\d\d) UTC$/.exec(cal);
+  assert.ok(m, `unexpected calendar ${cal}`);
+  const t = /^(\d+)min$/.exec(directives(svc, "TimeoutStartSec")[0]);
+  assert.ok(t, "TimeoutStartSec is not in minutes");
+  assert.ok(Number(m[1]) * 60 + Number(m[2]) + Number(t[1]) <= 7 * 60 + 30, "the safety stop can run into the daily's window");
+  // And it has room for what it waits for: the routine's own stop, then its own
+  // cluster-down (the wrapper's OPENSHIFT_DOWN_TIMEOUT_S default) and the group's grace.
+  const stop = /^(\d+)min$/.exec(directives(read("e2e-routine-openshift.service"), "TimeoutStopSec")[0]);
+  const down = Number(/OPENSHIFT_DOWN_TIMEOUT_S:-(\d+)/.exec(readFileSync(join(OPS, "..", "vm", "run-openshift.sh"), "utf8"))[1]) / 60;
+  assert.ok(stop && Number(stop[1]) + down + 1 <= Number(t[1]), "the safety stop cannot outlast the routine's stop plus its own cluster-down");
+  // The routine's stop holds its four shard stops (120 s each, stop-langflow-provisioned.sh)
+  // and its cluster-down.
+  assert.ok(Number(stop[1]) >= 4 * 2 + down + 1, "the routine's TimeoutStopSec cannot hold its cleanup");
+});
+
+test("the OpenShift lane ends inside its UTC day, before its watchdog looks (#2642)", () => {
+  const [run] = directives(read("e2e-routine-openshift.timer"), "OnCalendar");
+  const [watch] = directives(read("e2e-routine-openshift-watchdog.timer"), "OnCalendar");
+  const hm = (c) => {
+    const m = /(\d\d):(\d\d) UTC$/.exec(c);
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const svc = read("e2e-routine-openshift.service");
+  const t = /^(\d+)h(?:(\d+)min)?$/.exec(directives(svc, "TimeoutStartSec")[0]);
+  assert.ok(t, "TimeoutStartSec is not in h/min");
+  const stop = /^(\d+)min$/.exec(directives(svc, "TimeoutStopSec")[0]);
+  assert.ok(stop, "TimeoutStopSec is not in minutes");
+  // A run cut off at its timeout writes its result only after its cleanup, which brings
+  // the cluster down: the stop counts too.
+  const end = hm(run) + Number(t[1]) * 60 + Number(t[2] ?? 0) + Number(stop[1]);
+  assert.ok(end < hm(watch), "the watchdog can look at a run still inside its timeout");
+  assert.ok(hm(watch) < 24 * 60, "the watchdog would look on another UTC day than the run");
+  // Outside the morning window.
+  assert.ok(hm(run) >= 13 * 60, "the lane starts inside the morning window");
+});
+
 test("the routine watchdog template runs the generic watchdog for its instance", () => {
   const unit = read("e2e-routine-watchdog@.service");
   assert.deepEqual(directives(unit, "ExecStart"), ["/root/e2e-qa/ops/vm/e2e-routine-watchdog.sh %i"]);
