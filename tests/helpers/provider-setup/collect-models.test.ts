@@ -440,7 +440,7 @@ test("first candidate works: exactly one probe, record returned untouched", asyn
 // leading model drives the agent suite. That evidence is the real @stable run
 // recorded on #1171.
 
-test("anthropic ranks claude-haiku-4-5 first — 2x cheaper than sonnet today, 3x from 2026-09-01", () => {
+test("anthropic ranks claude-haiku-4-5 first — half the price of sonnet ($1/$5 against $2/$10)", () => {
   const ranked = rankCandidates("anthropic", ANTHROPIC_CATALOG);
   assert.equal(ranked[0], "claude-haiku-4-5");
 });

@@ -164,9 +164,9 @@ test("parsePrices keeps a valid entry, skips the _comment key, and drops a non-n
 // entirely on usd_estimated) cannot see that provider's spikes at all.
 //
 // Resolved through usdFor() at a representative date, not by reading
-// `.inputPerMillion` off `prices[model]` directly (#1211): claude-sonnet-5 now
-// carries dated bands (an array), not a flat rate, so a raw property read
-// would no longer reflect what a real run actually gets priced at.
+// `.inputPerMillion` off `prices[model]` directly (#1211): an entry may carry
+// dated bands (an array) instead of a flat rate, and then a raw property read
+// would not reflect what a real run actually gets priced at.
 test("the shipped price table covers the models measured against Langflow 1.12.0.dev10 (#1197 review, I6)", () => {
   const prices = loadPrices(new URL("./model-prices.json", import.meta.url));
   const REPRESENTATIVE_DATE = "2026-07-31";
@@ -623,14 +623,18 @@ test("token-cost.mjs never reads the clock — no Date.now() or new Date() call 
   assert.doesNotMatch(src, /new Date\(/, "token-cost.mjs must not call new Date() — dates are passed in as arguments");
 });
 
-// The shipped table's own claim (#1211): claude-sonnet-5 carries the
-// introductory $2/$10 rate through 2026-08-31 as the dated fact it is, then
-// the standard $3/$15 rate from 2026-09-01 — not a flat, permanently
-// conservative $3/$15 that a maintainer cannot tell is current vs. stale.
-test("the shipped table records claude-sonnet-5's introductory rate through 2026-08-31, reverting to standard after (#1211)", () => {
+// The shipped table's own claim (#2629): claude-sonnet-5 costs $2/$10 on every
+// date. #1211 recorded that rate as introductory through 2026-08-31, with a
+// second band at $3/$15 from 2026-09-01. Anthropic cancelled that increase
+// (pricing page, footnote 3: "The previously scheduled increase to $3/$15 ...
+// will not occur"), so the band priced every Sonnet 5 call on a run dated
+// 2026-09-01 or later at 1.5x what was billed.
+test("the shipped table prices claude-sonnet-5 at $2/$10 before and after 2026-09-01: the increase was cancelled (#2629)", () => {
   const prices = loadPrices(new URL("./model-prices.json", import.meta.url));
-  assert.equal(usdFor("claude-sonnet-5", 1_000_000, 0, prices, "2026-08-31"), 2.0);
-  assert.equal(usdFor("claude-sonnet-5", 1_000_000, 0, prices, "2026-09-01"), 3.0);
+  for (const date of ["2026-08-31", "2026-09-01", "2026-12-25"]) {
+    assert.equal(usdFor("claude-sonnet-5", 1_000_000, 0, prices, date), 2.0, `input on ${date}`);
+    assert.equal(usdFor("claude-sonnet-5", 0, 1_000_000, prices, date), 10.0, `output on ${date}`);
+  }
 });
 
 // §4.3 (fix round 2): `costs` are the sidecar's own cost records — ONE per
